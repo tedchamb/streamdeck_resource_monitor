@@ -9,19 +9,31 @@ on:
 permissions:
   contents: read
 
+# Runs on main wait their turn so each one sees the tag the previous one made.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
 jobs:
   verify:
     runs-on: macos-latest
     timeout-minutes: 10
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24'
           cache: npm
       - run: npm ci
+      - name: Choose the release version if the installer changed
+        id: version
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: echo "version=$(node scripts/release-version.mjs)" >> "$GITHUB_OUTPUT"
       - name: Build, validate and package the plugin
         run: npm run package
       - name: Test the built plugin
@@ -32,3 +44,27 @@ jobs:
           path: dist/com.tedchamb.resource-monitor.streamDeckPlugin
           archive: false
           if-no-files-found: error
+
+  release:
+    needs: verify
+    if: needs.verify.outputs.version != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: com.tedchamb.resource-monitor.streamDeckPlugin
+          path: dist
+          # The installer is itself a zip; keep it intact.
+          skip-decompress: true
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.verify.outputs.version }}
+        run: |
+          tag="v$VERSION"
+          gh release create "$tag" dist/com.tedchamb.resource-monitor.streamDeckPlugin \
+            --target "$GITHUB_SHA" --title "$tag" --generate-notes

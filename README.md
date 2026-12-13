@@ -270,6 +270,15 @@ and packages the plugin, then runs the tests against that build. After the
 tests pass, download `com.tedchamb.resource-monitor.streamDeckPlugin` directly
 from **Artifacts** on the run summary. No unzipping is needed.
 
+On pushes to `main`, the workflow also publishes the installer as a GitHub
+release, but only when files that go into it (`src/`, `scripts/build.mjs`, the
+`.sdPlugin` folder, `package.json`, `package-lock.json`, `tsconfig.json` or
+`LICENSE`) changed since the latest `v*` tag. Changes to docs, tests or
+workflows alone don't publish one. [release-version.mjs](scripts/release-version.mjs)
+picks the version: the latest tag with the patch number raised by one, or the
+`package.json` version if that's higher. To release a new minor or major
+version, raise `package.json` and the manifest `Version` by hand.
+
 ## How readings work
 
 Visible keys share one timer that wakes when a reading is due.
