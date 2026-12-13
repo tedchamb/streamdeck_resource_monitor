@@ -21,6 +21,9 @@ The installer includes the license and third-party notices.
 3. Select the key to choose its display, font, colors and, where applicable, cores, direction or volume.
    Add the same action more than once to see different readings side by side.
 
+To check which plugin version is installed, select any Mac Resource Monitor
+key and look for **Installed version** at the bottom of its settings.
+
 | Action | Reading | Key options |
 | --- | --- | --- |
 | CPU Usage | Non-idle time across the selected CPU cores | All, performance or efficiency cores |

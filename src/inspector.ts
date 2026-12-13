@@ -1,3 +1,4 @@
+import type { RegistrationInfo } from "@elgato/streamdeck";
 import { alertDelays, colorSettings, defaultFont, historyMinutes, isPressure, isRate, isStatusKey, metrics, refreshOnPress, type Settings } from "./settings.ts";
 import { defaultShortcut, holdMs, shortcut, shortcuts } from "./shortcuts.ts";
 import { defaultRefresh, refreshOptions } from "./refresh.ts";
@@ -8,7 +9,9 @@ type Message =
   | { event: "sendToPropertyInspector"; payload: { volumes: string[] } | { fanCount: number } | { fontFamilies: string[] }
     | { colorNotice: string; colors?: Settings } | { error: string } };
 
-function connectElgatoStreamDeckSocket(port: string, uuid: string, event: string, _info: string, actionInfo: string) {
+function connectElgatoStreamDeckSocket(port: string, uuid: string, event: string, info: string, actionInfo: string) {
+  const { plugin }: RegistrationInfo = JSON.parse(info);
+  document.querySelector("#version")!.textContent = `Installed version: ${plugin.version}`;
   const { action, payload }: ActionInfo = JSON.parse(actionInfo);
   const metric = metrics.find(name => action.endsWith(`.${name}`));
   const error = document.querySelector<HTMLElement>("#error")!;

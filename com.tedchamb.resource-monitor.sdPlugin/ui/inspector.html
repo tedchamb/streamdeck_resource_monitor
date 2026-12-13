@@ -30,7 +30,8 @@
     input[type="number"] { flex: 1; min-width: 0; padding: 0 6px; cursor: text; }
     .unit { width: 32px; }
     #statusColors:not([hidden]) { display: grid; grid-template-columns: repeat(auto-fit, minmax(132px, 1fr)); }
-    p { margin: 4px 0 0 84px; line-height: 1.45; color: #bcbcbc; }
+    p, footer { margin: 4px 0 0 84px; line-height: 1.45; color: #bcbcbc; }
+    footer { margin-top: 12px; }
     [role="alert"] { color: #ffadad; }
   </style>
   <script defer src="../bin/inspector.js"></script>
@@ -198,5 +199,6 @@
   <p id="hold"></p>
   <p id="scale">Charts show peaks over the selected history. The number is live.</p>
   <p id="error" role="alert"></p>
+  <footer id="version"></footer>
 </body>
 </html>
