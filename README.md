@@ -276,8 +276,11 @@ release, but only when files that go into it (`src/`, `scripts/build.mjs`, the
 `LICENSE`) changed since the latest `v*` tag. Changes to docs, tests or
 workflows alone don't publish one. [release-version.mjs](scripts/release-version.mjs)
 picks the version: the latest tag with the patch number raised by one, or the
-`package.json` version if that's higher. To release a new minor or major
-version, raise `package.json` and the manifest `Version` by hand.
+`package.json` version if that's higher. The release workflow updates
+`package.json`, `package-lock.json` and the manifest `Version` on `main` after
+publishing, so the repository versions stay in step with releases. To release
+a new minor or major version, raise `package.json` and the manifest `Version`
+by hand.
 
 ## How readings work
 
