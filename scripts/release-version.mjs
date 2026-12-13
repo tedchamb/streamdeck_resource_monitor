@@ -54,10 +54,13 @@ if (latest) {
       "": withoutVersion(lockAtHead.packages[""], "version"),
     },
   });
-  if (!otherChanges.length && !packageChanged && !manifestChanged && !lockChanged) process.exit(0);
   const released = parse(latest);
+  const versionRaised = newer(current, released);
+  if (!otherChanges.length && !packageChanged && !manifestChanged && !lockChanged && !versionRaised) {
+    process.exit(0);
+  }
   const bumped = [released[0], released[1], released[2] + 1];
-  next = newer(current, released) ? current : bumped;
+  next = versionRaised ? current : bumped;
 }
 
 const version = next.join(".");
