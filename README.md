@@ -18,7 +18,7 @@ The installer includes the license and third-party notices.
 1. Double-click `com.tedchamb.resource-monitor.streamDeckPlugin` and confirm
    installation in Stream Deck. If starting from source, build it below first.
 2. Find **Mac Resource Monitor** in the actions list and drag an action to a key.
-3. Select the key to choose its display, colors and, where applicable, cores, direction or volume.
+3. Select the key to choose its display, font, colors and, where applicable, cores, direction or volume.
    Add the same action more than once to see different readings side by side.
 
 | Action | Reading | Key options |
@@ -191,6 +191,19 @@ Visible Time Machine keys share one read-only `tmutil status -X` check about
 every five seconds by default. **Press the key to refresh immediately.** This never
 starts, stops or reschedules a backup. When no percentage is available, the
 key shows the phase alone instead of guessing from the byte counts.
+
+## Key fonts
+
+Choose **Font** on any key to change its labels, readings, units and status
+text together. The list includes the font families available on your Mac,
+including fonts you've installed. Existing keys keep **Helvetica** by default.
+Changing views or pasting colors leaves the font alone.
+
+![CPU and download keys in Helvetica, Menlo, Georgia and Avenir Next](font-preview.png)
+
+Reselect the key to refresh the list after installing or removing fonts.
+If a saved family is unavailable, the key uses Helvetica without overwriting
+your selection. The plugin uses local fonts; it doesn't bundle font files.
 
 ## Key colors
 

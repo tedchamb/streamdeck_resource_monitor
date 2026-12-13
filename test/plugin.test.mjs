@@ -130,7 +130,7 @@ test("bundled plugin serves live, independent keys and stops when hidden", async
     thermal: [{}, /^THERMALPRESSURE(?:NOMINAL|FAIR|SERIOUS|CRITICAL)$/],
     fan: [{}, /^FAN(?:\d+RPM|N\/A)$/],
     disk: [{}, /^DISK[\d.]+[kMGT]?B\/s$/],
-    network: [{ direction: "input", historyMinutes: 15, graphStyle: "bars", longPress: "none", colorMode: "fixed", fixedColor: "#39baff" }, /^DOWN[\d.]+[kMGT]?B\/s$/],
+    network: [{ direction: "input", historyMinutes: 15, graphStyle: "bars", fontFamily: "Menlo", longPress: "none", colorMode: "fixed", fixedColor: "#39baff" }, /^DOWN[\d.]+[kMGT]?B\/s$/],
     "network-up": [{ direction: "output", view: "column", refreshSeconds: 0.5 }, /^UP[\d.]+[kMGT]?B\/s$/],
     internet: [{}, /^PINGOFF$/],
     volume: [{}, /^STARTUP\d+%$/],
@@ -146,7 +146,10 @@ test("bundled plugin serves live, independent keys and stops when hidden", async
     const svg = image(message);
     if (svg.includes(">--<") && !(message.context === "heatmap" && svg.includes("fill-opacity="))) continue;
     assert.match(svg.replace(/<[^>]+>|\s/g, ""), keys[message.context][1]);
-    if (message.context === "network") assert.match(svg, /stroke="#39baff"/);
+    if (message.context === "network") {
+      assert.match(svg, /stroke="#39baff"/);
+      assert.match(svg, /font-family="Menlo"/);
+    }
     if (message.context === "memory") assert.match(svg, /height="144" fill="#f6f9ff"/);
     if (message.context === "network-up") assert.doesNotMatch(svg, /#39baff/);
     waiting.delete(message.context);
@@ -173,6 +176,7 @@ test("bundled plugin serves live, independent keys and stops when hidden", async
   const column = image(await next("setImage", "network"));
   assert.doesNotMatch(column, /<circle/);
   assert.match(column, /<rect [^>]*fill="#39baff"/);
+  assert.match(column, /font-family="Menlo"/);
   send("didReceiveSettings", "network-up", { direction: "total", view: "chart", colorMode: "fixed", fixedColor: "#ff7820" });
   const changed = image(await next("setImage", "network-up"));
   assert.match(changed, />NET</);
@@ -180,6 +184,17 @@ test("bundled plugin serves live, independent keys and stops when hidden", async
   assert.match(changed, /fill="#ff7820"/);
 
   send("propertyInspectorDidAppear", "network");
+  send("sendToPlugin", "network", { request: "fonts" });
+  const { fontFamilies } = (await next("sendToPropertyInspector", "network")).payload;
+  assert.ok(fontFamilies.includes("Helvetica") && fontFamilies.includes("Menlo"));
+  const alternate = fontFamilies.find(family => /^[a-z]+ [a-z]+$/i.test(family));
+  assert.ok(alternate);
+  send("didReceiveSettings", "uptime", { fontFamily: alternate });
+  assert.ok(image(await next("setImage", "uptime")).includes(`font-family="${alternate}"`));
+  send("didReceiveSettings", "uptime", { fontFamily: 'Missing"><script/>' });
+  const fallback = image(await next("setImage", "uptime"));
+  assert.match(fallback, /font-family="Helvetica"/);
+  assert.doesNotMatch(fallback, /Missing|<script/);
   send("sendToPlugin", "network", { request: "pasteColors" });
   assert.match((await next("sendToPropertyInspector", "network")).payload.error, /Copy/);
   send("sendToPlugin", "network", { request: "copyColors" });

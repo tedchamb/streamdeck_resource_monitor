@@ -14,7 +14,7 @@ import { renderKey } from "./key.ts";
 import { makeReader, type MacCounters, type Reader, type Sample, type Status } from "./metrics.ts";
 import { defaultRefresh, refreshOptions, refreshPlan } from "./refresh.ts";
 import {
-  colorSettings, metrics, pasteColors, refreshOnPress, type ColorPreset, type Metric, type Settings, type SourceMetric,
+  colorSettings, defaultFont, metrics, pasteColors, refreshOnPress, type ColorPreset, type Metric, type Settings, type SourceMetric,
 } from "./settings.ts";
 import { beginPress } from "./shortcuts.ts";
 
@@ -39,6 +39,7 @@ type Display = {
   alerts: Alerts;
   intervalMs: number;
   nextDraw: number;
+  fontWidths: Record<string, number> | undefined;
   image?: string;
   endPress?: ReturnType<typeof beginPress>;
 };
@@ -46,6 +47,31 @@ type Display = {
 const visible = new Map<string, Display>();
 let timer: NodeJS.Timeout | undefined;
 let copiedColors: ColorPreset | undefined;
+let fonts: Set<string> | undefined;
+
+function loadFonts() {
+  try {
+    fonts = new Set(mac.fontFamilies());
+    return fonts;
+  } catch (error) {
+    streamDeck.logger.error("Could not list installed fonts", error);
+    return undefined;
+  }
+}
+
+function measureFont(family = defaultFont) {
+  if (family === defaultFont) return undefined;
+  if (!(fonts ?? loadFonts())?.has(family)) {
+    streamDeck.logger.warn("Selected font is unavailable; using Helvetica");
+    return undefined;
+  }
+  try {
+    return mac.fontWidths(family);
+  } catch (error) {
+    streamDeck.logger.error("Could not measure the selected font; using Helvetica", error);
+    return undefined;
+  }
+}
 
 function draw(display: Display) {
   const { action, source, settings } = display;
@@ -54,7 +80,9 @@ function draw(display: Display) {
   const entry = source.history.at(-1);
   if (source.status || status || !entry) display.alerts.reset();
   else display.alerts.sample(entry.at, typeof latest === "object" && "app" in latest ? latest.app : undefined, display.intervalMs);
-  const svg = renderKey(display.metric, settings, values, source.status ?? status, latest, display.alerts);
+  const appearance = !display.fontWidths && settings.fontFamily !== undefined && settings.fontFamily !== defaultFont
+    ? { ...settings, fontFamily: defaultFont } : settings;
+  const svg = renderKey(display.metric, appearance, values, source.status ?? status, latest, display.alerts, display.fontWidths);
   if (svg === display.image) return;
   display.image = svg;
   action.setImage(`data:image/svg+xml;base64,${Buffer.from(svg).toString("base64")}`).catch(error => {
@@ -122,7 +150,10 @@ function watch(metric: Metric, action: KeyAction<Settings>, settings: Settings) 
   }
   const intervalMs = seconds * 1000;
   const nextDraw = source.status === "waiting" ? 0 : source.lastPoll + intervalMs;
-  const display = { metric, action, settings, source, alerts: new Alerts(), intervalMs, nextDraw };
+  const display = {
+    metric, action, settings, source, alerts: new Alerts(), intervalMs, nextDraw,
+    fontWidths: measureFont(settings.fontFamily),
+  };
   visible.set(action.id, display);
   draw(display);
   schedule();
@@ -213,6 +244,18 @@ streamDeck.ui.onDidAppear(({ action }) => {
 });
 streamDeck.ui.onSendToPlugin<{ request: string }>(({ action, payload }) => {
   if (payload.request === "volumes") return sendVolumes();
+  if (payload.request === "fonts") {
+    const families = loadFonts();
+    if (!families) return streamDeck.ui.sendToPropertyInspector({ error: "Could not list installed fonts." });
+    for (const display of visible.values()) {
+      const family = display.settings.fontFamily;
+      if (family && family !== defaultFont && families.has(family) !== !!display.fontWidths) {
+        display.fontWidths = measureFont(family);
+        draw(display);
+      }
+    }
+    return streamDeck.ui.sendToPropertyInspector({ fontFamilies: [...families] });
+  }
   if (payload.request !== "copyColors" && payload.request !== "pasteColors") return;
   const display = visible.get(action.id);
   if (!display) return streamDeck.ui.sendToPropertyInspector({ error: "Reselect the key to try again." });

@@ -1,7 +1,7 @@
 import { Alerts } from "./alerts.ts";
 import { chartIntervals } from "./history.ts";
 import { memoryLevels, thermalLevels, type CoreLoad, type Sample, type Status } from "./metrics.ts";
-import { colorSettings, defaultColors, isPressure, isRate, type Metric, type Settings } from "./settings.ts";
+import { colorSettings, defaultColors, defaultFont, isPressure, isRate, type Metric, type Settings } from "./settings.ts";
 
 const dark = { background: "#0a1322", text: "#f6f9ff", grid: "#26384e", track: "#25354a", marker: "#ffffff" };
 const light = { background: "#f6f9ff", text: "#0a1322", grid: "#c4d2e2", track: "#d6e1ef", marker: "#0a1322" };
@@ -154,18 +154,24 @@ function column(fraction: number, color: string, theme: Theme): string {
     <path d="M105 65h28M105 88h28M105 111h28" stroke="${theme.background}" stroke-opacity="0.45" stroke-width="2"/>`;
 }
 
-function chartValue(number: string, unit: string, color: string): string {
-  if (!unit || unit === "%") return `<text x="72" y="71" font-size="${number.length === 4 ? 36 : 46}">${number}${unit}</text>`;
+type Fit = (text: string, available: number, size: number) => number;
+
+function chartValue(number: string, unit: string, color: string, fit: Fit): string {
+  if (!unit || unit === "%") {
+    const size = fit(number.replace("&lt;", "<") + unit, 132, number.length === 4 ? 36 : 46);
+    return `<text x="72" y="71" font-size="${size}">${number}${unit}</text>`;
+  }
   // Some SVG renderers ignore font sizes inside tspan. Center the two text runs separately.
   const digits = number.includes(".") ? 3.5 : Math.min(4, number.length);
   const unitWidth = unit.length === 1 ? 20 : unit === "mW" || unit === "B/s" ? 32 : 46;
-  return `<text x="${69 - unitWidth / 2}" y="69" font-size="${number.length > 4 ? 28 : 36}">${number}</text>
-    <text x="${75 + 10 * digits}" y="69" font-size="20" fill="${color}">${unit}</text>`;
+  const size = fit(number, 20 * digits, number.length > 4 ? 28 : 36);
+  return `<text x="${69 - unitWidth / 2}" y="69" font-size="${size}">${number}</text>
+    <text x="${75 + 10 * digits}" y="69" font-size="${fit(unit, unitWidth, 20)}" fill="${color}">${unit}</text>`;
 }
 
 type Palette = ReturnType<typeof colorSettings>;
 
-function heatmap(cores: CoreLoad[], showIds: boolean, palette: Palette, alerts: Alerts, theme: Theme): string {
+function heatmap(cores: CoreLoad[], showIds: boolean, palette: Palette, alerts: Alerts, theme: Theme, fit: Fit): string {
   const columns = Math.ceil(Math.sqrt(cores.length));
   const groups = (["performance", "efficiency", undefined] as const).map(type => {
     const members = cores.filter(core => core.group === type);
@@ -180,7 +186,8 @@ function heatmap(cores: CoreLoad[], showIds: boolean, palette: Palette, alerts: 
     const width = (138 - left) / count;
     const size = Math.min(18, (width - 4) / 1.9, height * 0.6);
     if (type) {
-      svg += `<text x="13" y="${y + rows * height / 2 + 4}" font-size="16">${type === "performance" ? "P" : "E"}</text>`;
+      const group = type === "performance" ? "P" : "E";
+      svg += `<text x="13" y="${y + rows * height / 2 + 4}" font-size="${fit(group, 20, 16)}">${group}</text>`;
     }
     for (const [index, { id, usage }] of members.entries()) {
       const x = left + index % count * width;
@@ -196,7 +203,8 @@ function heatmap(cores: CoreLoad[], showIds: boolean, palette: Palette, alerts: 
       svg += `<rect x="${x}" y="${top}" width="${width - 3}" height="${height - 3}" rx="3" fill="${color}" fill-opacity="${opacity.toFixed(2)}"/>`;
       if (size >= 7) {
         const text = showIds ? id : reading === undefined ? "--" : Math.round(reading);
-        svg += `<text x="${x + (width - 3) / 2}" y="${top + (height - 3) / 2 + size * 0.35}" font-size="${size}"
+        const tileSize = fit(String(text), width - 5, size);
+        svg += `<text x="${x + (width - 3) / 2}" y="${top + (height - 3) / 2 + tileSize * 0.35}" font-size="${tileSize}"
           fill="${blended > 125 ? dark.background : dark.marker}">${text}</text>`;
       }
     }
@@ -209,12 +217,12 @@ function escapeText(text: string) {
   return text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 }
 
-function textSize(text: string, available: number, maximum: number) {
-  const width = Array.from(text).reduce((sum, ch) => sum + (ch > "~" || "MW".includes(ch) ? 1 : 0.75), 0);
-  return Math.min(maximum, Math.floor(available / width));
+function textSize(text: string, available: number, maximum: number, widths?: Record<string, number>) {
+  const width = Array.from(text).reduce((sum, ch) => sum + (widths?.[ch] ?? (ch > "~" || "MW".includes(ch) ? 1 : 0.75)), 0);
+  return Math.max(1, Math.min(maximum, Math.floor(available / width)));
 }
 
-function appName(name: string, color: string) {
+function appName(name: string, color: string, widths?: Record<string, number>) {
   const chars = Array.from(name.normalize().replace(/[\x00-\x1f]/g, " ").trim());
   const split = chars.lastIndexOf(" ", 12);
   const end = chars.length <= 12 ? chars.length : split > 0 && split >= chars.length - 13 ? split : 12;
@@ -222,37 +230,42 @@ function appName(name: string, color: string) {
   return lines.map((line, i) => {
     const letters = Array.from(line);
     const text = letters.length > 12 ? letters.slice(0, 9).join("") + "..." : line;
-    return `<text x="72" y="${lines.length === 1 ? 115 : 100 + i * 26}" font-size="${textSize(text, 124, 23)}" fill="${color}">${escapeText(text)}</text>`;
+    return `<text x="72" y="${lines.length === 1 ? 115 : 100 + i * 26}" font-size="${textSize(text, 124, 23, widths)}" fill="${color}">${escapeText(text)}</text>`;
   }).join("");
 }
 
-function pressureStatus(levels: readonly string[], status: Status | undefined, color: string, theme: Theme): string {
+function pressureStatus(levels: readonly string[], status: Status | undefined, color: string, theme: Theme, fit: Fit): string {
   const level = levels.findIndex(name => name === status);
   const label = level < 0 ? "--" : status!.toUpperCase();
   const step = 128 / levels.length;
   const bars = levels.map((_, i) => `<rect x="${10 + i * step}" y="111" width="${step - 4}" height="16"
     rx="4" fill="${i <= level ? color : theme.track}"/>`).join("");
-  return `<text x="72" y="57" font-size="18">PRESSURE</text>
-    <text x="72" y="93" font-size="${Math.min(27, Math.floor(178 / label.length))}">${label}</text>${bars}`;
+  return `<text x="72" y="57" font-size="${fit("PRESSURE", 128, 18)}">PRESSURE</text>
+    <text x="72" y="93" font-size="${fit(label, 128, Math.min(27, Math.floor(178 / label.length)))}">${label}</text>${bars}`;
 }
 
-function backupProgress(value: number | undefined, status: Status | undefined, color: string, theme: Theme): string {
+function backupProgress(value: number | undefined, status: Status | undefined, color: string, theme: Theme, fit: Fit): string {
   if (status || value === undefined) {
     const phase = status && status !== "waiting" ? status.toUpperCase() : "--";
-    const size = Math.min(40, Math.floor(185 / phase.length));
+    const size = fit(phase, 132, Math.min(40, Math.floor(185 / phase.length)));
     return `<text x="72" y="94" font-size="${size}">${phase}</text>`;
   }
   const percent = value < 100 ? Math.min(99, Math.round(value)) : 100;
-  return `${chartValue(String(percent), "%", color)}
-    <text x="72" y="101" font-size="21" fill="${color}">COPYING</text>
+  return `${chartValue(String(percent), "%", color, fit)}
+    <text x="72" y="101" font-size="${fit("COPYING", 128, 21)}" fill="${color}">COPYING</text>
     <rect x="10" y="115" width="124" height="16" rx="5" fill="${theme.track}"/>
     <rect x="10" y="115" width="${(124 * value / 100).toFixed(2)}" height="16" rx="5" fill="${color}"/>`;
 }
 
-export function renderKey(metric: Metric, settings: Settings, values: (number | undefined)[], status?: Status, latest?: Sample, alerts = new Alerts()): string {
+export function renderKey(
+  metric: Metric, settings: Settings, values: (number | undefined)[], status?: Status, latest?: Sample,
+  alerts = new Alerts(), widths?: Record<string, number>,
+): string {
   const label = caption(metric, settings);
   const iconName = metric === "network" ? networkHeaders[settings.direction ?? "total"].icon : metric;
   const escaped = escapeText(label);
+  const font = escapeText(settings.fontFamily ?? defaultFont).replaceAll('"', "&quot;");
+  const fit: Fit = (text, available, size) => widths ? textSize(text, available, size, widths) : size;
   const rate = isRate(metric);
   const palette = colorSettings(metric, settings);
   const scaled = palette.unit !== "%";
@@ -281,41 +294,45 @@ export function renderKey(metric: Metric, settings: Settings, values: (number | 
 
   let body: string;
   if (status === "off" || status === "timeout") {
-    body = `<text x="72" y="94" font-size="22">${status === "off" ? "OFF" : "NO REPLY"}</text>`;
+    const message = status === "off" ? "OFF" : "NO REPLY";
+    body = `<text x="72" y="94" font-size="${fit(message, 132, 22)}">${message}</text>`;
   } else if (status === "offline" || status === "error" || status === "unavailable") {
-    body = `<text x="72" y="94" font-size="25">${status === "unavailable" ? "N/A" : status.toUpperCase()}</text>`;
+    const message = status === "unavailable" ? "N/A" : status.toUpperCase();
+    body = `<text x="72" y="94" font-size="${fit(message, 132, 25)}">${message}</text>`;
   } else if (metric === "uptime") {
     const text = value === undefined ? "--" : `${Math.floor(value / 86400)}d ${Math.floor(value / 3600) % 24}h`;
-    body = `<text x="72" y="86" font-size="${textSize(text, 132, 42)}">${text}</text>
-      <text x="72" y="119" font-size="17" fill="${color}">SINCE BOOT</text>`;
+    body = `<text x="72" y="86" font-size="${textSize(text, 132, 42, widths)}">${text}</text>
+      <text x="72" y="119" font-size="${fit("SINCE BOOT", 132, 17)}" fill="${color}">SINCE BOOT</text>`;
   } else if (metric === "topcpu") {
+    const message = status === "idle" ? "IDLE" : "--";
     body = typeof latest === "object" && "app" in latest
-      ? chartValue(latest.percent < 1 ? "&lt;1" : number, "%", color) + appName(latest.app, color)
-      : `<text x="72" y="94" font-size="38">${status === "idle" ? "IDLE" : "--"}</text>`;
+      ? chartValue(latest.percent < 1 ? "&lt;1" : number, "%", color, fit) + appName(latest.app, color, widths)
+      : `<text x="72" y="94" font-size="${fit(message, 132, 38)}">${message}</text>`;
   } else if (metric === "heatmap") {
     body = typeof latest === "object" && "cores" in latest
-      ? heatmap(latest.cores, settings.tileLabel === "id", palette, alerts, theme)
+      ? heatmap(latest.cores, settings.tileLabel === "id", palette, alerts, theme, fit)
       : `<text x="72" y="94" font-size="40">--</text>`;
   } else if (isPressure(metric)) {
-    body = pressureStatus(metric === "thermal" ? thermalLevels : memoryLevels, status, color, theme);
+    body = pressureStatus(metric === "thermal" ? thermalLevels : memoryLevels, status, color, theme, fit);
   } else if (metric === "timemachine") {
-    body = backupProgress(value, status, color, theme);
+    body = backupProgress(value, status, color, theme, fit);
   } else if (settings.view === "column") {
-    const size = scaled || number.length >= 3 ? 34 : 43;
+    const reading = number + (scaled ? "" : unit);
+    const size = fit(reading, 94, scaled || number.length >= 3 ? 34 : 43);
     body = `${column((value ?? 0) / scale, color, theme)}
-      <text x="52" y="${scaled ? 87 : 103}" font-size="${size}">${number}${scaled ? "" : unit}</text>
-      ${scaled ? `<text x="52" y="115" font-size="23" fill="${color}">${unit}</text>` : ""}`;
+      <text x="52" y="${scaled ? 87 : 103}" font-size="${size}">${reading}</text>
+      ${scaled ? `<text x="52" y="115" font-size="${fit(unit, 94, 23)}" fill="${color}">${unit}</text>` : ""}`;
     if (settings.peakHold && peak > 0) body += peakMarker(peak / scale, true, theme);
   } else {
-    body = chart(values, scale, color, settings.graphStyle, theme, highlight ? color : theme.marker) + chartValue(number, unit, color);
+    body = chart(values, scale, color, settings.graphStyle, theme, highlight ? color : theme.marker) + chartValue(number, unit, color, fit);
     if (settings.peakHold && peak > 0) body += peakMarker(peak / scale, false, theme);
   }
 
   return `<svg xmlns="http://www.w3.org/2000/svg" width="144" height="144" viewBox="0 0 144 144">
     <rect width="144" height="144" fill="${theme.background}"/>
     <g transform="translate(10 7)">${glyph(iconName, color)}</g>
-    <g font-family="Helvetica" font-weight="bold" fill="${text}">
-      <text x="41" y="28" font-size="${textSize(label, 96, 24)}" fill="${color}">${escaped}</text>
+    <g font-family="${font}" font-weight="bold" fill="${text}">
+      <text x="41" y="28" font-size="${textSize(label, 96, 24, widths)}" fill="${color}">${escaped}</text>
       <g text-anchor="middle">${body}</g>
     </g>
   </svg>`;

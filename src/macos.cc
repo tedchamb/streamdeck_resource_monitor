@@ -1,6 +1,7 @@
 #include <napi.h>
 #include <CoreFoundation/CFData.h>
 #include <CoreFoundation/CFNumber.h>
+#include <CoreText/CoreText.h>
 #include <IOKit/IOKitLib.h>
 #include <IOKit/storage/IOBlockStorageDriver.h>
 #include <libproc.h>
@@ -296,6 +297,51 @@ static Napi::Value Network(const Napi::CallbackInfo &info) {
     return devices;
 }
 
+static Napi::Value FontFamilies(const Napi::CallbackInfo &info) {
+    auto families = CTFontManagerCopyAvailableFontFamilyNames();
+    std::unique_ptr<const void, decltype(&CFRelease)> owner(families, CFRelease);
+    if (!families || !CFArrayGetCount(families)) throw Napi::Error::New(info.Env(), "No fonts available");
+    auto names = Napi::Array::New(info.Env());
+    for (CFIndex i = 0; i < CFArrayGetCount(families); ++i) {
+        auto family = static_cast<CFStringRef>(CFArrayGetValueAtIndex(families, i));
+        auto size = CFStringGetMaximumSizeForEncoding(CFStringGetLength(family), kCFStringEncodingUTF8) + 1;
+        std::vector<char> name(size);
+        if (!CFStringGetCString(family, name.data(), size, kCFStringEncodingUTF8)) {
+            throw Napi::Error::New(info.Env(), "Could not decode font family");
+        }
+        names.Set(names.Length(), Napi::String::New(info.Env(), name.data()));
+    }
+    return names;
+}
+
+// Measure the printable ASCII used by key labels, digits and units once per font selection.
+static Napi::Value FontWidths(const Napi::CallbackInfo &info) {
+    auto family = info[0].As<Napi::String>().Utf8Value();
+    auto name = CFStringCreateWithCString(nullptr, family.c_str(), kCFStringEncodingUTF8);
+    if (!name) throw Napi::Error::New(info.Env(), "Invalid font family");
+    auto face = CTFontCreateWithName(name, 100, nullptr);
+    CFRelease(name);
+    if (!face) throw Napi::Error::New(info.Env(), "Could not load font");
+    auto bold = CTFontCreateCopyWithSymbolicTraits(face, 0, nullptr, kCTFontBoldTrait, kCTFontBoldTrait);
+    constexpr size_t count = '~' - ' ' + 1;
+    std::array<UniChar, count> characters{};
+    std::array<CGGlyph, count> glyphs{};
+    std::array<CGSize, count> advances{};
+    for (size_t i = 0; i < characters.size(); ++i) characters[i] = ' ' + i;
+    auto font = bold ? bold : face;
+    CTFontGetGlyphsForCharacters(font, characters.data(), glyphs.data(), characters.size());
+    CTFontGetAdvancesForGlyphs(font, kCTFontOrientationHorizontal, glyphs.data(), advances.data(), glyphs.size());
+    if (bold) CFRelease(bold);
+    CFRelease(face);
+    auto widths = Napi::Object::New(info.Env());
+    for (size_t i = 0; i < characters.size(); ++i) {
+        if (glyphs[i] && advances[i].width > 0) {
+            widths.Set(std::string(1, char(characters[i])), advances[i].width / 100);
+        }
+    }
+    return widths;
+}
+
 static Napi::Value Mounts(const Napi::CallbackInfo &info) {
     struct statfs *entries = nullptr;
     int count = getmntinfo_r_np(&entries, MNT_NOWAIT);
@@ -324,6 +370,8 @@ static Napi::Object Init(Napi::Env env, Napi::Object exports) {
     exports.Set("thermalState", Napi::Function::New(env, ThermalState));
     exports.Set("disk", Napi::Function::New(env, Disk));
     exports.Set("network", Napi::Function::New(env, Network));
+    exports.Set("fontFamilies", Napi::Function::New(env, FontFamilies));
+    exports.Set("fontWidths", Napi::Function::New(env, FontWidths));
     exports.Set("mounts", Napi::Function::New(env, Mounts));
     return exports;
 }

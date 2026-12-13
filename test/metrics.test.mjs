@@ -434,6 +434,21 @@ test("a new top app, a sampling gap and missing heatmap data restart only the ap
   assert.deepEqual(frame(20000, "B"), [green, green]);
 });
 
+test("wide font measurements keep values and units apart without changing the default layout", () => {
+  const original = renderKey("network", {}, [7170]);
+  assert.equal(renderKey("network", { fontFamily: "Helvetica" }, [7170]), original);
+  const widths = Object.fromEntries(Array.from("7.1kB/s0%", ch => [ch, 0.9]));
+  const settings = { fontFamily: "Wide & \"Bold\"" };
+  const svg = renderKey("network", settings, [7170], undefined, undefined, undefined, widths);
+  assert.match(svg, /font-family="Wide &amp; &quot;Bold&quot;"/);
+  const runs = [...svg.matchAll(/<text x="([\d.]+)" y="69" font-size="([\d.]+)"[^>]*>([^<]+)</g)];
+  const edge = (run, sign) => Number(run[1]) + sign * run[3].length * 0.9 * Number(run[2]) / 2;
+  assert.ok(edge(runs[0], 1) < edge(runs[1], -1));
+  const column = renderKey("cpu", { ...settings, view: "column" }, [100], undefined, undefined, undefined, widths);
+  const size = Number(column.match(/font-size="([\d.]+)">100%</)[1]);
+  assert.ok(size * 4 * 0.9 < 100);
+});
+
 test("light keys darken bright text without overwriting saved swatches or changing dark mode", () => {
   const fixed = { colorMode: "fixed", fixedColor: "#ffffff" };
   const original = renderKey("cpu", fixed, [48]);

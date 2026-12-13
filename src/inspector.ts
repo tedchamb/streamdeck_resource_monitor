@@ -1,11 +1,11 @@
-import { alertDelays, colorSettings, historyMinutes, isPressure, isRate, isStatusKey, metrics, refreshOnPress, type Settings } from "./settings.ts";
+import { alertDelays, colorSettings, defaultFont, historyMinutes, isPressure, isRate, isStatusKey, metrics, refreshOnPress, type Settings } from "./settings.ts";
 import { defaultShortcut, holdMs, shortcut, shortcuts } from "./shortcuts.ts";
 import { defaultRefresh, refreshOptions } from "./refresh.ts";
 
 type ActionInfo = { action: string; payload: { settings: Settings } };
 type Message =
   | { event: "didReceiveSettings"; payload: { settings: Settings } }
-  | { event: "sendToPropertyInspector"; payload: { volumes: string[] } | { fanCount: number }
+  | { event: "sendToPropertyInspector"; payload: { volumes: string[] } | { fanCount: number } | { fontFamilies: string[] }
     | { colorNotice: string; colors?: Settings } | { error: string } };
 
 function connectElgatoStreamDeckSocket(port: string, uuid: string, event: string, _info: string, actionInfo: string) {
@@ -31,6 +31,8 @@ function connectElgatoStreamDeckSocket(port: string, uuid: string, event: string
   const fan = document.querySelector<HTMLSelectElement>("#fan")!;
   const volume = document.querySelector<HTMLSelectElement>("#volume")!;
   const theme = document.querySelector<HTMLSelectElement>("#theme")!;
+  const font = document.querySelector<HTMLSelectElement>("#fontFamily")!;
+  const fontNotice = document.querySelector<HTMLElement>("#fontNotice")!;
   const longPress = document.querySelector<HTMLSelectElement>("#longPress")!;
   const colorMode = document.querySelector<HTMLSelectElement>("#colorMode")!;
   const fixedColor = document.querySelector<HTMLInputElement>('input[name="fixedColor"]')!;
@@ -44,7 +46,10 @@ function connectElgatoStreamDeckSocket(port: string, uuid: string, event: string
   let settings = payload.settings;
   let mounts = ["/"];
   let fanCount: number | undefined;
+  let fontsLoaded = false;
+  let missingFont: HTMLOptionElement | undefined;
 
+  font.add(new Option(`${defaultFont} (default)`, defaultFont));
   longPress.add(new Option(`Default: ${defaultShortcut(metric).label}`, "default"));
   for (const [id, target] of Object.entries(shortcuts)) longPress.add(new Option(target.label, id));
   longPress.add(new Option("Do nothing", "none"));
@@ -156,6 +161,16 @@ function connectElgatoStreamDeckSocket(port: string, uuid: string, event: string
   };
 
   const updateDisplay = () => {
+    missingFont?.remove();
+    const family = settings.fontFamily ?? defaultFont;
+    font.value = family;
+    if (font.selectedIndex === -1) {
+      missingFont = new Option(family, family, false, true);
+      missingFont.disabled = true;
+      font.add(missingFont);
+    }
+    fontNotice.hidden = !fontsLoaded || !font.selectedOptions[0]?.disabled;
+    fontNotice.textContent = fontNotice.hidden ? "" : `Font unavailable on this Mac. Using ${defaultFont}.`;
     graph.hidden = !hasChart || settings.view === "column";
     graphStyle.value = settings.graphStyle ?? "area";
     peakHold.checked = settings.peakHold ?? false;
@@ -220,6 +235,7 @@ function connectElgatoStreamDeckSocket(port: string, uuid: string, event: string
   update();
   socket.onopen = () => {
     socket.send(JSON.stringify({ event, uuid }));
+    socket.send(JSON.stringify({ action, context: uuid, event: "sendToPlugin", payload: { request: "fonts" } }));
     controls.disabled = false;
   };
   socket.onclose = () => {
@@ -233,6 +249,15 @@ function connectElgatoStreamDeckSocket(port: string, uuid: string, event: string
     } else if (message.event === "sendToPropertyInspector") {
       if ("error" in message.payload) {
         error.textContent = message.payload.error;
+        return;
+      }
+      if ("fontFamilies" in message.payload) {
+        font.options.length = 1;
+        for (const family of message.payload.fontFamilies) {
+          if (family !== defaultFont) font.add(new Option(family, family));
+        }
+        fontsLoaded = true;
+        updateDisplay();
         return;
       }
       error.textContent = "";

@@ -11,11 +11,13 @@ export type SourceMetric = Exclude<Metric, "heatmap">;
 export type CoreGroup = "all" | "performance" | "efficiency";
 export const historyMinutes = [1, 5, 15, 60] as const;
 export const alertDelays = [0, 5, 10, 30, 60] as const;
+export const defaultFont = "Helvetica";
 export type Settings = {
   view?: "chart" | "column";
   graphStyle?: "area" | "line" | "bars";
   peakHold?: boolean;
   theme?: "dark" | "light";
+  fontFamily?: string;
   longPress?: LongPress;
   refreshSeconds?: (typeof refreshSeconds)[number];
   historyMinutes?: (typeof historyMinutes)[number];

@@ -39,6 +39,8 @@ export type MacCounters = {
   fanSpeeds(): (number | null)[];
   disk(): Counters;
   network(): Counters;
+  fontFamilies(): string[];
+  fontWidths(family: string): Record<string, number>;
   mounts(): string[];
 };
 
