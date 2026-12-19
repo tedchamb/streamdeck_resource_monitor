@@ -338,7 +338,9 @@ next release with installer changes will use that version.
 
 ## How readings work
 
-Visible keys share one timer that wakes when a reading is due.
+Visible keys share one timer. Deadlines within 10 ms can share a wakeup,
+without polling early. Internet Quality set to Off and unsupported Neural
+Engine keys show their status without keeping the timer running.
 System Uptime reads the Mac's uptime, not the age of the plugin.
 Keys monitoring the same resource share their data, including separate upload
 and download keys. Sampling stops when the last key disappears. All readings

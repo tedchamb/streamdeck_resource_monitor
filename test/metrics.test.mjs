@@ -141,6 +141,15 @@ test("the fastest visible key sets each shared counter's polling deadline", () =
   assert.deepEqual(refreshPlan([], 2000), { due: [], next: Infinity });
 });
 
+test("idle keys require no timer and nearby deadlines batch without sampling early", () => {
+  const idle = { source: { lastPoll: 0, idle: true }, intervalMs: 500 };
+  const keys = [0, 5, 10, 11].map(lastPoll => ({ source: { lastPoll }, intervalMs: 1000 }));
+  assert.deepEqual(refreshPlan([idle], 5000), { due: [], next: Infinity });
+  assert.equal(refreshPlan([idle, ...keys], 500).next, 1010);
+  assert.deepEqual(refreshPlan(keys, 1010), { due: keys.slice(0, 3).map(key => key.source), next: 1011 });
+  assert.deepEqual(refreshPlan([idle], 1011), { due: [], next: Infinity });
+});
+
 test("an outstanding shared scan never consumes the next deadline or blocks unrelated sources", () => {
   const scan = { lastPoll: 0, pending: true };
   const keys = [{ source: scan, intervalMs: 500 }, { source: scan, intervalMs: 60_000 }];
