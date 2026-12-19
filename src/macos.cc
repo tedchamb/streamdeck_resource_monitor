@@ -386,12 +386,12 @@ static Napi::Value Mounts(const Napi::CallbackInfo &info) {
     int count = getmntinfo_r_np(&entries, MNT_NOWAIT);
     if (count <= 0) throw Napi::Error::New(info.Env(), strerror(errno));
     std::unique_ptr<struct statfs, decltype(&free)> owner(entries, free);
-    auto paths = Napi::Array::New(info.Env());
+    auto paths = Napi::Object::New(info.Env());
     for (int i = 0; i < count; ++i) {
         const auto &mount = entries[i];
         if (strcmp(mount.f_mntonname, "/") == 0 ||
             (!(mount.f_flags & MNT_DONTBROWSE) && strncmp(mount.f_mntonname, "/Volumes/", 9) == 0)) {
-            paths.Set(paths.Length(), Napi::String::New(info.Env(), mount.f_mntonname));
+            paths.Set(mount.f_mntonname, std::to_string(mount.f_fsid.val[0]) + ":" + std::to_string(mount.f_fsid.val[1]));
         }
     }
     return paths;

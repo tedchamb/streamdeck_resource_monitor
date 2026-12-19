@@ -123,7 +123,9 @@ recent peak, not that the drive or network is saturated.
 
 **Volume Usage** defaults to the startup disk. Click **Refresh** after mounting
 another volume. Selections use mount paths; an unmounted selection shows
-`OFFLINE` until it returns. `--` means the first interval is still being
+`OFFLINE` until it returns. A volume read that takes more than three seconds
+shows `ERROR` and retries automatically. The startup disk does not wait
+behind slow external volumes. `--` means the first interval is still being
 measured. If you see `ERROR`, check the key's settings and the plugin logs.
 
 ## Processor keys

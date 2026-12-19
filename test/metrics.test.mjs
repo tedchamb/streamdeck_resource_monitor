@@ -4,6 +4,7 @@ import { build } from "plist";
 import { Alerts } from "../src/alerts.ts";
 import { historyWindow, record } from "../src/history.ts";
 import { probeSchedule, refreshPlan } from "../src/refresh.ts";
+import { volumeReader } from "../src/volume.ts";
 import { colorSettings, pasteColors } from "../src/settings.ts";
 import { formatRate, icon, renderKey } from "../src/key.ts";
 import {
@@ -308,11 +309,49 @@ test("Internet Quality reports loss over 60 attempts and never treats missed rep
 });
 
 test("a missing volume never falls back to the filesystem containing its mount point", async () => {
-  const read = makeReader({ mounts: () => ["/"] }, "volume", "/Volumes/Unmounted");
+  const read = makeReader({ mounts: () => ({ "/": "root" }) }, "volume", "/Volumes/Unmounted");
   assert.equal(await read(), "offline");
   const svg = renderKey("volume", { volume: "/Volumes/A&B<1>" }, [], "offline");
   assert.match(svg, /A&amp;B&lt;1&gt;/);
   assert.match(svg, /OFFLINE/);
+});
+
+test("a stalled mount keeps one worker across reattachment and times out without blocking startup", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const mounts = () => ({ "/": "root", "/Volumes/A": "a", "/Volumes/B": "b", "/Volumes/C": "c" });
+  const stalled = Promise.withResolvers();
+  const capacity = t.mock.fn(() => stalled.promise);
+  const a = volumeReader(mounts, "/Volumes/A", capacity);
+  const first = a();
+  a.dispose();
+  assert.equal(await first, "offline");
+  const replacement = volumeReader(mounts, "/Volumes/A", capacity);
+  const second = replacement();
+  const b = volumeReader(mounts, "/Volumes/B", capacity);
+  const other = b();
+  const c = volumeReader(mounts, "/Volumes/C", capacity);
+  const queued = c();
+  c.dispose();
+  assert.equal(await queued, "offline");
+  const local = async () => ({ blocks: 4, bavail: 3 });
+  assert.equal(await volumeReader(mounts, "/", local)(), 25);
+  t.mock.timers.tick(3000);
+  await assert.rejects(second, /timed out/);
+  await assert.rejects(other, /timed out/);
+  const retry = volumeReader(mounts, "/Volumes/A", local)();
+  stalled.resolve({ blocks: 4, bavail: 0 });
+  assert.equal(await retry, 25);
+  assert.equal(capacity.mock.callCount(), 2);
+});
+
+test("a replacement at the same mount path cannot inherit a late reading", async () => {
+  let id = "first";
+  const read = volumeReader(() => ({ "/Volumes/Test": id }), "/Volumes/Test", async () => {
+    id = "second";
+    return { blocks: 10, bavail: 5 };
+  });
+  assert.equal(await read(), "offline");
+  assert.equal(await read(), 50);
 });
 
 test("uptime counts whole days and remaining hours, including the day boundary", () => {

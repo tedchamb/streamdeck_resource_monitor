@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { statfs } from "node:fs/promises";
+import { volumeReader } from "./volume.ts";
 import { cpus, totalmem, uptime, type CpuInfo } from "node:os";
 import { promisify } from "node:util";
 import { parse } from "plist";
@@ -25,7 +25,7 @@ export const memoryLevels = ["normal", "warning", "critical"] as const;
 export const thermalLevels = ["nominal", "fair", "serious", "critical"] as const;
 export type Status = "waiting" | "unavailable" | "offline" | "error" | "off" | "timeout" | BackupPhase
   | (typeof memoryLevels)[number] | (typeof thermalLevels)[number];
-export type Reader = () => Sample | Status | Promise<Sample | Status>;
+export type Reader = (() => Sample | Status | Promise<Sample | Status>) & { dispose?(): void };
 
 export type MacCounters = {
   cpuCoreTypes(): CoreTypes;
@@ -41,7 +41,7 @@ export type MacCounters = {
   network(): Counters;
   fontFamilies(): string[];
   fontWidths(family: string): Record<string, number>;
-  mounts(): string[];
+  mounts(): Record<string, string>;
 };
 
 export function cpuTicks(cores: CpuInfo[], types: CoreTypes) {
@@ -281,12 +281,6 @@ export function makeReader(mac: MacCounters, metric: SourceMetric, target: strin
         return timeMachineStatus(stdout);
       };
     case "volume":
-      return async () => {
-        if (!mac.mounts().includes(target)) return "offline";
-        const { blocks, bavail } = await statfs(target);
-        if (blocks <= 0) throw new Error("Volume has no reported capacity");
-        // APFS shares its free space across the system and data volumes.
-        return 100 * (1 - Math.max(0, Math.min(bavail, blocks)) / blocks);
-      };
+      return volumeReader(mac.mounts, target);
   }
 }
