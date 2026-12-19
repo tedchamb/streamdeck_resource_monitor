@@ -14,7 +14,8 @@ function fixture(t) {
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
   const run = (command, ...args) => execFileSync(command, args, {
     cwd, encoding: "utf8", stdio: "pipe",
-    env: { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null" },
+    // Git hooks can export repository and index paths that override cwd.
+    env: { PATH: process.env.PATH, HOME: cwd, GIT_CONFIG_NOSYSTEM: "1" },
   }).trim();
   const git = (...args) => run("git", ...args);
   const version = mode => run(process.execPath, script, mode);
