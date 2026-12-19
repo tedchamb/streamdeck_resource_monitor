@@ -12,7 +12,7 @@ import { Alerts } from "./alerts.ts";
 import { historyWindow, record, type HistoryEntry } from "./history.ts";
 import { renderKey } from "./key.ts";
 import { makeReader, type MacCounters, type Reader, type Sample, type Status } from "./metrics.ts";
-import { defaultRefresh, refreshOptions, refreshPlan } from "./refresh.ts";
+import { defaultRefresh, probeSchedule, refreshOptions, refreshPlan, type ProbeSchedule } from "./refresh.ts";
 import {
   colorSettings, defaultFont, metrics, pasteColors, refreshOnPress, type ColorPreset, type Metric, type Settings, type SourceMetric,
 } from "./settings.ts";
@@ -29,6 +29,7 @@ type Source = {
   status: Status | undefined;
   pending: boolean;
   lastPoll: number;
+  probe: ProbeSchedule | undefined;
 };
 
 type Display = {
@@ -98,7 +99,7 @@ async function sample(source: Source, at: number, force = false) {
   let value: Sample | Status;
   try {
     source.read ??= makeReader(mac, source.metric, source.target);
-    value = await source.read();
+    value = await (source.probe ? source.probe.run(source.read) : source.read());
   } catch (error) {
     if (source.status !== "error") streamDeck.logger.error(`Could not read ${source.metric}`, error);
     value = "error";
@@ -121,6 +122,8 @@ async function sample(source: Source, at: number, force = false) {
     display.nextDraw = value === "waiting" ? 0 : at + display.intervalMs;
     draw(display);
   }
+  // A replacement key may be waiting for this target's previous probe.
+  if (source.probe) schedule();
 }
 
 function schedule() {
@@ -142,6 +145,7 @@ function watch(metric: Metric, action: KeyAction<Settings>, settings: Settings) 
   const shared = Array.from(visible.values()).find(key => key.source.metric === sourceMetric && key.source.target === target);
   const source: Source = shared?.source ?? {
     metric: sourceMetric, target, history: [], status: "waiting", pending: false, lastPoll: -Infinity,
+    probe: sourceMetric === "internet" ? probeSchedule(target) : undefined,
   };
   let seconds = settings.refreshSeconds ?? defaultRefresh(metric);
   if (!refreshOptions(metric).includes(seconds)) {

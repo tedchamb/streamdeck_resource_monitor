@@ -3,7 +3,7 @@ import test from "node:test";
 import { build } from "plist";
 import { Alerts } from "../src/alerts.ts";
 import { historyWindow, record } from "../src/history.ts";
-import { refreshPlan } from "../src/refresh.ts";
+import { probeSchedule, refreshPlan } from "../src/refresh.ts";
 import { colorSettings, pasteColors } from "../src/settings.ts";
 import { formatRate, icon, renderKey } from "../src/key.ts";
 import {
@@ -208,6 +208,51 @@ test("Internet Quality stays off unless a supported destination is selected", ()
   assert.throws(() => makeReader({}, "internet", "arbitrary"), /Unknown Internet Quality target/);
   assert.equal(pingTime("round-trip min/avg/max/stddev = 18.236/18.236/18.236/0.000 ms"), 18.236);
   assert.throws(() => pingTime("no statistics"), /Missing round-trip/);
+});
+
+test("ping starts stay separated across shared keys, disappearance and target switches", async t => {
+  let now = 0;
+  t.mock.method(performance, "now", () => now);
+  const starts = [];
+  const pending = Promise.withResolvers();
+  const key = (target, intervalMs = 1000) => ({
+    source: { lastPoll: -Infinity, probe: probeSchedule(target) }, intervalMs,
+  });
+  function poll(keys) {
+    const { due } = refreshPlan(keys, now);
+    return Promise.all(due.map(source => {
+      source.lastPoll = now;
+      return source.probe.run(() => {
+        starts.push(now);
+        return starts.length === 1 ? pending.promise : Promise.resolve();
+      });
+    }));
+  }
+
+  const first = key("cloudflare");
+  const slow = { ...first, intervalMs: 5000 };
+  const reading = poll([first, slow]);
+  now = 100;
+  await poll([slow]);
+  assert.equal(refreshPlan([], now).next, Infinity);
+  const replacement = key("cloudflare");
+  await poll([replacement]);
+  now = 1100;
+  await poll([replacement]);
+  assert.deepEqual(starts, [0]);
+  pending.resolve();
+  await reading;
+  await poll([replacement]);
+  now = 1200;
+  await poll([key("google")]);
+  const back = key("cloudflare");
+  await poll([back]);
+  assert.equal(refreshPlan([back], now).next, 2100);
+  now = 2100;
+  await poll([back]);
+  now = 10_000;
+  await poll([]);
+  assert.deepEqual(starts, [0, 1100, 1200, 2100]);
 });
 
 test("Internet Quality reports loss over 60 attempts and never treats missed replies as zero latency", async () => {

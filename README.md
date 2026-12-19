@@ -196,8 +196,10 @@ above 5,000 RPM. These are display settings, not hardware limits.
 
 **Internet Quality** starts **Off** and sends no traffic until you select
 Cloudflare (`1.1.1.1`) or Google (`8.8.8.8`) as the **Ping target**. Visible
-keys sharing a target send at most one ICMP echo request per second together. The
-target can see your public IP address. No resource readings are sent.
+keys sharing a target send at most one ICMP echo request per second together,
+even when switching profiles or turning a target off and back on. Hiding the
+last key for a target stops new requests; an outstanding request may finish.
+The target can see your public IP address. No resource readings are sent.
 
 Add the action multiple times to compare **Latency** (latest round trip in ms),
 **Jitter** (mean absolute difference between consecutive replies in ms) and
