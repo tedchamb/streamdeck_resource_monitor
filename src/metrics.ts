@@ -42,6 +42,7 @@ export type MacCounters = {
   fontFamilies(): string[];
   fontWidths(family: string): Record<string, number>;
   mounts(): Record<string, string>;
+  ping(target: "cloudflare" | "google", done: (error: Error | null, latency: number | null) => void): void;
 };
 
 export function cpuTicks(cores: CpuInfo[], types: CoreTypes) {
@@ -158,25 +159,6 @@ export function timeMachineStatus(xml: string): number | BackupPhase {
   return "copying";
 }
 
-export function pingTime(stdout: string): number {
-  const match = stdout.match(/min\/avg\/max\/stddev = [\d.]+\/(\d+(?:\.\d+)?)\//);
-  if (!match) throw new Error("Missing round-trip time in ping output");
-  return Number(match[1]);
-}
-
-async function ping(address: "1.1.1.1" | "8.8.8.8"): Promise<number | null> {
-  try {
-    const { stdout } = await execFileAsync("/sbin/ping", ["-n", "-q", "-c", "1", "-t", "1", address], {
-      timeout: 2000, env: { LC_ALL: "C" },
-    });
-    return pingTime(stdout);
-  } catch (error) {
-    // macOS ping exits with 2 when the echo request got no reply.
-    if (error instanceof Error && "code" in error && error.code === 2) return null;
-    throw error;
-  }
-}
-
 export function qualityReader(probe: () => Promise<number | null>): Reader {
   const samples: (number | null)[] = [];
   return async (): Promise<Quality> => {
@@ -272,8 +254,10 @@ export function makeReader(mac: MacCounters, metric: SourceMetric, target: strin
       return delta(mac.network, rates);
     case "internet":
       if (target === "off") return () => "off";
-      if (target === "cloudflare") return qualityReader(() => ping("1.1.1.1"));
-      if (target === "google") return qualityReader(() => ping("8.8.8.8"));
+      if (target === "cloudflare" || target === "google") {
+        const ping = promisify(mac.ping);
+        return qualityReader(() => ping(target));
+      }
       throw new Error("Unknown Internet Quality target");
     case "uptime":
       return uptime;

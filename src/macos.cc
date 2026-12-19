@@ -26,6 +26,7 @@
 
 Napi::Value CreateAneEnergyReader(const Napi::CallbackInfo &info);
 Napi::Value ThermalState(const Napi::CallbackInfo &info);
+Napi::Value Ping(const Napi::CallbackInfo &info);
 
 static Napi::Value MemoryUsed(const Napi::CallbackInfo &info) {
     vm_statistics64_data_t vm{};
@@ -448,6 +449,7 @@ static Napi::Object Init(Napi::Env env, Napi::Object exports) {
     exports.Set("fontFamilies", Napi::Function::New(env, FontFamilies));
     exports.Set("fontWidths", Napi::Function::New(env, FontWidths));
     exports.Set("mounts", Napi::Function::New(env, Mounts));
+    exports.Set("ping", Napi::Function::New(env, Ping));
     return exports;
 }
 

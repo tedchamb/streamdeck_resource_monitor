@@ -8,7 +8,7 @@ import { volumeReader } from "../src/volume.ts";
 import { colorSettings, pasteColors } from "../src/settings.ts";
 import { formatRate, icon, renderKey } from "../src/key.ts";
 import {
-  cpuPercent, cpuTicks, cpuUsage, makeReader, pingTime, qualityReader, rates, timeMachineStatus, topApp,
+  cpuPercent, cpuTicks, cpuUsage, makeReader, qualityReader, rates, timeMachineStatus, topApp,
 } from "../src/metrics.ts";
 
 test("CPU shows busy time during the interval, not since boot", () => {
@@ -254,8 +254,21 @@ test("rates account for elapsed time, hot-plugged devices and reset counters", (
 test("Internet Quality stays off unless a supported destination is selected", () => {
   assert.equal(makeReader({}, "internet", "off")(), "off");
   assert.throws(() => makeReader({}, "internet", "arbitrary"), /Unknown Internet Quality target/);
-  assert.equal(pingTime("round-trip min/avg/max/stddev = 18.236/18.236/18.236/0.000 ms"), 18.236);
-  assert.throws(() => pingTime("no statistics"), /Missing round-trip/);
+});
+
+test("Internet Quality uses one native request per sample and recovers from transport errors", async () => {
+  const targets = [];
+  const mac = { ping(target, done) {
+    targets.push(target);
+    if (targets.length === 1) done(new Error("No route"));
+    else done(null, targets.length === 2 ? null : 18.236);
+  } };
+  const read = makeReader(mac, "internet", "google");
+  await assert.rejects(read(), /No route/);
+  assert.equal((await read()).latency, "timeout");
+  assert.deepEqual(await read(), { latency: 18.236, jitter: "waiting", loss: 50 });
+  assert.equal((await makeReader(mac, "internet", "cloudflare")()).loss, 0);
+  assert.deepEqual(targets, ["google", "google", "google", "cloudflare"]);
 });
 
 test("ping starts stay separated across shared keys, disappearance and target switches", async t => {
