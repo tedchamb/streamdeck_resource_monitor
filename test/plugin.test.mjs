@@ -191,6 +191,9 @@ test("bundled plugin serves live, independent keys and stops when hidden", async
   assert.ok(alternate);
   send("didReceiveSettings", "uptime", { fontFamily: alternate });
   assert.ok(image(await next("setImage", "uptime")).includes(`font-family="${alternate}"`));
+  send("didReceiveSettings", "uptime", { fontFamily: alternate, longPress: "none" });
+  send("didReceiveSettings", "uptime", { fontFamily: alternate, longPress: "none", theme: "light" });
+  assert.match(image(await next("setImage", "uptime")), /height="144" fill="#f6f9ff"/);
   send("didReceiveSettings", "uptime", { fontFamily: 'Missing"><script/>' });
   const fallback = image(await next("setImage", "uptime"));
   assert.match(fallback, /font-family="Helvetica"/);
