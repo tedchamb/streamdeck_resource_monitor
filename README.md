@@ -195,7 +195,8 @@ to customize the four colors.
 once and select **Fan 1**, **Fan 2**, etc. to see each sensor separately.
 The key reads actual RPM from AppleSMC, never the target speed, and does not
 change fan controls. Stopped fans show `0 RPM`; fanless Macs and unavailable
-sensors show `N/A`.
+sensors show `N/A`. Visible fan keys share one read-only sensor connection.
+The plugin closes it when the last fan key disappears and resets it on wake.
 
 Charts and columns follow the recent peak, with a minimum scale of 5,000 RPM.
 The optional severity colors default to warning above 3,500 RPM and critical

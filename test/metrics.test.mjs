@@ -448,7 +448,7 @@ test("memory pressure uses kernel levels, not RAM usage or percentage thresholds
 
 test("fan keys share RPM readings, distinguish stopped from missing, and never substitute another fan", () => {
   const history = [];
-  const read = makeReader({ fanSpeeds: () => [0, 3850.75, null] }, "fan", "");
+  const read = makeReader({ createFanReader: () => ({ read: () => [0, 3850.75, null] }) }, "fan", "");
   record(history, read(), 1000);
   const key = fan => {
     const settings = { fan, colorMode: "severity" };
@@ -460,8 +460,22 @@ test("fan keys share RPM readings, distinguish stopped from missing, and never s
   assert.equal(key(1).replace(/<[^>]+>|\s/g, ""), "FAN10RPM");
   assert.match(key(3), />N\/A</);
   assert.match(key(4), />N\/A</);
-  record(history, makeReader({ fanSpeeds: () => [] }, "fan", "")(), 2000);
+  record(history, makeReader({ createFanReader: () => ({ read: () => [] }) }, "fan", "")(), 2000);
   assert.match(key(0), />N\/A</);
+});
+
+test("fan readings recover without holding the last RPM and release their shared session", t => {
+  const dispose = t.mock.fn();
+  const readings = [[1000], [null], [], [0, 2500]];
+  const createFanReader = t.mock.fn(() => ({ read: () => readings.shift(), dispose }));
+  const read = makeReader({ createFanReader }, "fan", "");
+  assert.equal(read().fastest, 1000);
+  assert.equal(read().fastest, "unavailable");
+  assert.equal(read().fastest, "unavailable");
+  assert.deepEqual(read(), { fans: [0, 2500], fastest: 2500 });
+  read.dispose();
+  assert.equal(createFanReader.mock.callCount(), 1);
+  assert.equal(dispose.mock.callCount(), 1);
 });
 
 test("thermal pressure distinguishes all four system states without inventing a temperature", () => {

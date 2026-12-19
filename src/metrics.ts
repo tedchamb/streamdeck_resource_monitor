@@ -36,7 +36,7 @@ export type MacCounters = {
   swapUsed(): number | null;
   memoryPressure(): number | null;
   thermalState(): number;
-  fanSpeeds(): (number | null)[];
+  createFanReader(): { read(): (number | null)[]; dispose(): void };
   disk(): Counters;
   network(): Counters;
   fontFamilies(): string[];
@@ -258,12 +258,14 @@ export function makeReader(mac: MacCounters, metric: SourceMetric, target: strin
         if (!state) throw new Error(`Unknown thermal state: ${level}`);
         return state;
       };
-    case "fan":
-      return (): FanSpeeds => {
-        const fans = mac.fanSpeeds();
+    case "fan": {
+      const reader = mac.createFanReader();
+      return Object.assign((): FanSpeeds => {
+        const fans = reader.read();
         const available = fans.filter(speed => speed !== null);
         return { fans, fastest: available.length ? Math.max(...available) : "unavailable" };
-      };
+      }, { dispose: () => reader.dispose() });
+    }
     case "disk":
       return delta(mac.disk, rates);
     case "network":
