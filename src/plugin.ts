@@ -28,6 +28,7 @@ type Source = {
   latest?: Sample;
   status: Status | undefined;
   pending: boolean;
+  idle?: boolean;
   forceDraw?: boolean;
   lastPoll: number;
   probe: ProbeSchedule | undefined;
@@ -114,6 +115,7 @@ async function sample(source: Source, at: number, force = false) {
 
   if (typeof value === "string") {
     source.status = value;
+    source.idle = value === "off" || (source.metric === "ane" && value === "unavailable");
     delete source.latest;
     source.history.length = 0;
   } else {
@@ -138,8 +140,9 @@ async function sample(source: Source, at: number, force = false) {
 function schedule() {
   clearTimeout(timer);
   const now = performance.now();
-  const { due, next } = refreshPlan(visible.values(), now);
+  let { due, next } = refreshPlan(visible.values(), now);
   for (const source of due) void sample(source, now);
+  if (due.some(source => source.idle || source.pending)) next = refreshPlan(visible.values(), now).next;
   if (Number.isFinite(next)) {
     timer = setTimeout(schedule, Math.max(1, Math.ceil(next - performance.now()))).unref();
   } else {

@@ -34,20 +34,27 @@ export function probeSchedule(target: string) {
 }
 
 // A source is read only once, even when several keys become due together.
-export function refreshPlan<T extends { lastPoll: number; pending?: boolean; probe?: ProbeSchedule | undefined }>(
+export function refreshPlan<T extends { lastPoll: number; pending?: boolean; idle?: boolean; probe?: ProbeSchedule | undefined }>(
   displays: Iterable<{ source: T; intervalMs: number }>, now: number,
 ) {
-  const intervals = new Map<T, number>();
+  const deadlines = new Map<T, number>();
   for (const { source, intervalMs } of displays) {
-    intervals.set(source, Math.min(intervals.get(source) ?? Infinity, intervalMs));
+    if (source.pending || source.idle) continue;
+    deadlines.set(source, Math.min(deadlines.get(source) ?? Infinity, intervalMs));
   }
   const due: T[] = [];
-  let next = Infinity;
-  for (const [source, interval] of intervals) {
-    if (source.pending) continue;
+  let earliest = Infinity;
+  for (const [source, interval] of deadlines) {
     const deadline = Math.max(source.lastPoll + interval, source.probe?.next ?? -Infinity);
     if (deadline <= now) due.push(source);
-    next = Math.min(next, deadline <= now ? now + interval : deadline);
+    const next = deadline <= now ? now + interval : deadline;
+    deadlines.set(source, next);
+    earliest = Math.min(earliest, next);
+  }
+  // Wait for nearby deadlines instead of waking early for any of them.
+  let next = earliest;
+  for (const deadline of deadlines.values()) {
+    if (deadline <= earliest + 10) next = Math.max(next, deadline);
   }
   return { due, next };
 }
