@@ -29,7 +29,7 @@ export type Reader = () => Sample | Status | Promise<Sample | Status>;
 
 export type MacCounters = {
   cpuCoreTypes(): CoreTypes;
-  processTimes(): ProcessTimes;
+  processTimes(): Promise<ProcessTimes>;
   gpuPercent(): number | null;
   createAneEnergyReader(): (() => number) | null;
   memoryUsed(): number;
@@ -203,6 +203,9 @@ export function qualityReader(probe: () => Promise<number | null>): Reader {
   };
 }
 
+// A profile switch can create a new reader before the previous scan completes.
+let pendingScan: Promise<ProcessTimes> | undefined;
+
 export function makeReader(mac: MacCounters, metric: SourceMetric, target: string): Reader {
   switch (metric) {
     case "cpu": {
@@ -212,7 +215,15 @@ export function makeReader(mac: MacCounters, metric: SourceMetric, target: strin
     case "topcpu": {
       const count = cpus().length;
       if (!count) throw new Error("No logical CPUs available");
-      return delta(mac.processTimes, (before, after, seconds) => topApp(before, after, seconds, count));
+      let last: { at: number; counters: ProcessTimes } | undefined;
+      return async () => {
+        pendingScan ??= mac.processTimes().finally(() => { pendingScan = undefined; });
+        const counters = await pendingScan;
+        const previous = last;
+        last = { at: performance.now(), counters };
+        if (!previous || last.at <= previous.at) return "waiting";
+        return topApp(previous.counters, counters, (last.at - previous.at) / 1000, count);
+      };
     }
     case "gpu":
       return () => mac.gpuPercent() ?? "unavailable";

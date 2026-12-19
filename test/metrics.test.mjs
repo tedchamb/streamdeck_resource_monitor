@@ -93,6 +93,27 @@ test("top app sums interval CPU across helpers, excluding new, replaced and rese
   assert.equal(topApp({}, after, 2, 4), "waiting");
 });
 
+test("a slow Top CPU scan is shared across profile changes without sharing the previous baseline", async t => {
+  let now = 0;
+  t.mock.method(performance, "now", () => now);
+  const scan = Promise.withResolvers();
+  const mac = { processTimes: t.mock.fn(() => scan.promise) };
+  const first = makeReader(mac, "topcpu", "");
+  const old = first();
+  const replacement = makeReader(mac, "topcpu", "");
+  const current = replacement();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(mac.processTimes.mock.callCount(), 1);
+  scan.resolve({ a: { name: "App", seconds: 1 } });
+  assert.deepEqual(await Promise.all([old, current]), ["waiting", "waiting"]);
+  mac.processTimes.mock.mockImplementationOnce(async () => { throw new Error("scan failed"); });
+  await assert.rejects(replacement(), /scan failed/);
+  now = 1000;
+  mac.processTimes.mock.mockImplementation(async () => ({ a: { name: "App", seconds: 2 } }));
+  assert.equal((await replacement()).app, "App");
+  assert.equal(await makeReader(mac, "topcpu", "")(), "waiting");
+});
+
 test("top CPU key escapes application labels and shows small nonzero shares", () => {
   const svg = renderKey("topcpu", {}, [0.3], undefined, { app: "A&B<tool>", percent: 0.3 });
   assert.match(svg, />&lt;1%</);

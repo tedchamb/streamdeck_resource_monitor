@@ -142,7 +142,8 @@ dense grids omit numbers rather than overlap them.
 processes owned by your account. It groups helpers by the outer app bundle
 name and standalone processes by executable name. One fully busy core on a
 10-core Mac is **10%** here, not Activity Monitor's per-core 100%. `IDLE`
-means no CPU time advanced. No command arguments are read.
+means no CPU time advanced. The process scan runs off the plugin's event
+loop so other keys can update while it runs. No command arguments are read.
 
 ![Top CPU App with sample single-line, wrapped and low-usage readings](topcpu-preview.png)
 
