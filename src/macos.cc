@@ -19,6 +19,7 @@
 #include <cmath>
 #include <cstring>
 #include <memory>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -184,21 +185,27 @@ static Napi::Value CpuCoreTypes(const Napi::CallbackInfo &info) {
     return types;
 }
 
-static Napi::Value ProcessTimes(const Napi::CallbackInfo &info) {
-    auto env = info.Env();
+struct ProcessTime {
+    std::string id;
+    std::string name;
+    double seconds;
+};
+
+static std::vector<ProcessTime> ScanProcesses() {
     mach_timebase_info_data_t timebase;
     auto status = mach_timebase_info(&timebase);
-    if (status != KERN_SUCCESS) throw Napi::Error::New(env, mach_error_string(status));
+    if (status != KERN_SUCCESS) throw std::runtime_error(mach_error_string(status));
     const double secondsPerTick = double(timebase.numer) / timebase.denom / 1e9;
     const auto uid = geteuid();
     int bytes = proc_listpids(PROC_UID_ONLY, uid, nullptr, 0);
-    if (bytes <= 0) throw Napi::Error::New(env, "Could not count user processes");
+    if (bytes <= 0) throw std::runtime_error("Could not count user processes");
     std::vector<pid_t> pids(bytes / sizeof(pid_t) + 32);
     bytes = proc_listpids(PROC_UID_ONLY, uid, pids.data(), int(pids.size() * sizeof(pid_t)));
-    if (bytes <= 0) throw Napi::Error::New(env, "Could not list user processes");
+    if (bytes <= 0) throw std::runtime_error("Could not list user processes");
     pids.resize(bytes / sizeof(pid_t));
 
-    auto processes = Napi::Object::New(env);
+    std::vector<ProcessTime> processes;
+    processes.reserve(pids.size());
     for (auto pid : pids) {
         proc_taskallinfo task{};
         // Processes can exit or become inaccessible between enumeration and sampling.
@@ -216,14 +223,46 @@ static Napi::Value ProcessTimes(const Napi::CallbackInfo &info) {
             name = prefix.substr(prefix.rfind('/') + 1);
         }
         if (name.empty()) continue;
-        auto item = Napi::Object::New(env);
-        item.Set("name", Napi::String::New(env, name.data(), name.size()));
-        item.Set("seconds", (task.ptinfo.pti_total_user + task.ptinfo.pti_total_system) * secondsPerTick);
         const auto start = bsd.pbi_start_tvsec * 1000000 + bsd.pbi_start_tvusec;
-        processes.Set(std::to_string(pid) + ":" + std::to_string(start), item);
+        processes.push_back({std::to_string(pid) + ":" + std::to_string(start), std::string(name),
+                             (task.ptinfo.pti_total_user + task.ptinfo.pti_total_system) * secondsPerTick});
     }
-    if (processes.GetPropertyNames().Length() == 0) throw Napi::Error::New(env, "No readable user CPU counters");
+    if (processes.empty()) throw std::runtime_error("No readable user CPU counters");
     return processes;
+}
+
+class ProcessScan final : public Napi::AsyncWorker {
+    std::vector<ProcessTime> times;
+    Napi::Promise::Deferred result;
+
+    void Execute() override { times = ScanProcesses(); }
+
+    void OnOK() override {
+        auto processes = Napi::Object::New(Env());
+        for (const auto &process : times) {
+            auto item = Napi::Object::New(Env());
+            item.Set("name", process.name);
+            item.Set("seconds", process.seconds);
+            processes.Set(process.id, item);
+        }
+        result.Resolve(processes);
+    }
+
+    void OnError(const Napi::Error &error) override { result.Reject(error.Value()); }
+
+public:
+    explicit ProcessScan(Napi::Env env)
+        : AsyncWorker(env, "ProcessScan"), result(Napi::Promise::Deferred::New(env)) {}
+
+    Napi::Promise Promise() const { return result.Promise(); }
+};
+
+static Napi::Value ProcessTimes(const Napi::CallbackInfo &info) {
+    auto scan = std::make_unique<ProcessScan>(info.Env());
+    auto promise = scan->Promise();
+    scan->Queue();
+    scan.release(); // AsyncWorker deletes itself on completion.
+    return promise;
 }
 
 static Napi::Value GpuPercent(const Napi::CallbackInfo &info) {

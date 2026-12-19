@@ -33,18 +33,21 @@ and replace the example tag with the exact release you downloaded:
 ```sh
 repo=tedchamb/streamdeck_resource_monitor
 file=com.tedchamb.resource-monitor.streamDeckPlugin
-tag=v1.24.1
+tag=v1.24.3
 gh release verify-asset "$tag" "$file" --repo "$repo"
 ```
 
-This checks the installer against GitHub's signed immutable release. Releases
-made before build attestations were introduced (including `v1.24.2`) do not
-have the additional build check below. For releases with build attestations,
-compare the release commit with the commit signed by **Verify build**:
+This checks the installer against GitHub's signed immutable release. For
+`v1.24.3` and later, also compare the release commit with the commit signed by
+**Verify build**. Fetch the bundles by file digest first because GitHub's API
+doesn't accept the custom build predicate as a search filter.
 
 ```sh
 gh api "repos/$repo/commits/$tag" --jq .sha
-gh attestation verify "$file" --repo "$repo" --source-ref refs/heads/main \
+digest=$(shasum -a 256 "$file" | cut -d' ' -f1)
+folder=$(mktemp -d) &&
+gh api "repos/$repo/attestations/sha256:$digest" --jq '.attestations[].bundle' > "$folder/build.jsonl" &&
+gh attestation verify "$file" --repo "$repo" --bundle "$folder/build.jsonl" --source-ref refs/heads/main \
   --signer-workflow "$repo/.github/workflows/verify-build.yml" \
   --predicate-type "https://github.com/$repo/installer-build/v1" \
   --format json --jq '.[].verificationResult.statement.predicate.sourceCommit'
@@ -55,7 +58,7 @@ can differ from the event that queued the workflow. If verification fails,
 the expected attestation is missing, or no printed commit matches the tag,
 do not open the file. Download it again from the
 [official releases](https://github.com/tedchamb/streamdeck_resource_monitor/releases)
-and report a persistent mismatch privately to the maintainer.
+and [report a persistent mismatch privately](SECURITY.md).
 
 ## Actions
 
@@ -90,7 +93,10 @@ overhead. Most keys support 0.5, 1, 2, 5, 10, 30 or 60 seconds. The default
 is 1 second. Internet Quality starts at 1 second; Time Machine and System
 Uptime start at 5 seconds and default to 5 and 60 seconds respectively.
 Keys sharing a counter sample it at the fastest visible setting. Slower
-keys redraw on the first new sample after their own interval.
+keys redraw on the first new sample after their own interval. If a read takes
+longer than its interval, the next read can start as soon as it finishes.
+Tapping a refresh key during a read shows that result without starting a
+second read.
 
 Choose **History** on any chart or column key for **1** (default), **5**,
 **15** or **60 minutes**. Keys can share one reading but use different windows.
@@ -144,7 +150,8 @@ dense grids omit numbers rather than overlap them.
 processes owned by your account. It groups helpers by the outer app bundle
 name and standalone processes by executable name. One fully busy core on a
 10-core Mac is **10%** here, not Activity Monitor's per-core 100%. `IDLE`
-means no CPU time advanced. No command arguments are read.
+means no CPU time advanced. The process scan runs off the plugin's event
+loop so other keys can update while it runs. No command arguments are read.
 
 ![Top CPU App with sample single-line, wrapped and low-usage readings](topcpu-preview.png)
 

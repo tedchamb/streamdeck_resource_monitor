@@ -28,6 +28,7 @@ type Source = {
   latest?: Sample;
   status: Status | undefined;
   pending: boolean;
+  forceDraw?: boolean;
   lastPoll: number;
   probe: ProbeSchedule | undefined;
 };
@@ -93,18 +94,22 @@ function draw(display: Display) {
 }
 
 async function sample(source: Source, at: number, force = false) {
-  source.lastPoll = at;
+  if (force) source.forceDraw = true;
   if (source.pending) return;
-  source.pending = true;
+  source.lastPoll = at;
   let value: Sample | Status;
   try {
     source.read ??= makeReader(mac, source.metric, source.target);
-    value = await (source.probe ? source.probe.run(source.read) : source.read());
+    const reading = source.probe ? source.probe.run(source.read) : source.read();
+    if (reading instanceof Promise) {
+      source.pending = true;
+      value = await reading;
+    } else {
+      value = reading;
+    }
   } catch (error) {
     if (source.status !== "error") streamDeck.logger.error(`Could not read ${source.metric}`, error);
     value = "error";
-  } finally {
-    source.pending = false;
   }
 
   if (typeof value === "string") {
@@ -118,12 +123,16 @@ async function sample(source: Source, at: number, force = false) {
     record(source.history, value, performance.now());
   }
   for (const display of visible.values()) {
-    if (display.source !== source || (!force && at < display.nextDraw)) continue;
+    if (display.source !== source || (!source.forceDraw && at < display.nextDraw)) continue;
     display.nextDraw = value === "waiting" ? 0 : at + display.intervalMs;
     draw(display);
   }
-  // A replacement key may be waiting for this target's previous probe.
-  if (source.probe) schedule();
+  source.forceDraw = false;
+  // Re-arm after slow reads, including a probe whose key has been replaced.
+  if (source.pending) {
+    source.pending = false;
+    schedule();
+  }
 }
 
 function schedule() {

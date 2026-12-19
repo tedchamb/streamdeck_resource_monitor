@@ -94,6 +94,31 @@ test("top app sums interval CPU across helpers, excluding new, replaced and rese
   assert.equal(topApp({}, after, 2, 4), "waiting");
 });
 
+test("a slow Top CPU scan is shared across profile changes without sharing the previous baseline", async t => {
+  let now = 0;
+  t.mock.method(performance, "now", () => now);
+  const scan = Promise.withResolvers();
+  const mac = { processTimes: t.mock.fn(() => scan.promise) };
+  const first = makeReader(mac, "topcpu", "");
+  mac.processTimes.mock.mockImplementationOnce(async () => ({ a: { name: "App", seconds: 0 } }));
+  assert.equal(await first(), "waiting");
+  now = 500;
+  const old = first();
+  const replacement = makeReader(mac, "topcpu", "");
+  const current = replacement();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(mac.processTimes.mock.callCount(), 2);
+  scan.resolve({ a: { name: "App", seconds: 1 } });
+  assert.equal((await old).app, "App");
+  assert.equal(await current, "waiting");
+  mac.processTimes.mock.mockImplementationOnce(async () => { throw new Error("scan failed"); });
+  await assert.rejects(replacement(), /scan failed/);
+  now = 1000;
+  mac.processTimes.mock.mockImplementation(async () => ({ a: { name: "App", seconds: 2 } }));
+  assert.equal((await replacement()).app, "App");
+  assert.equal(await makeReader(mac, "topcpu", "")(), "waiting");
+});
+
 test("top CPU key escapes application labels and shows small nonzero shares", () => {
   const svg = renderKey("topcpu", {}, [0.3], undefined, { app: "A&B<tool>", percent: 0.3 });
   assert.match(svg, />&lt;1%</);
@@ -114,6 +139,19 @@ test("the fastest visible key sets each shared counter's polling deadline", () =
   assert.deepEqual(refreshPlan([slow, other], 2000), { due: [disk], next: 4000 });
   assert.deepEqual(refreshPlan([slow], 2000), { due: [], next: 6500 });
   assert.deepEqual(refreshPlan([], 2000), { due: [], next: Infinity });
+});
+
+test("an outstanding shared scan never consumes the next deadline or blocks unrelated sources", () => {
+  const scan = { lastPoll: 0, pending: true };
+  const keys = [{ source: scan, intervalMs: 500 }, { source: scan, intervalMs: 60_000 }];
+  const other = { source: { lastPoll: 0 }, intervalMs: 1000 };
+  assert.deepEqual(refreshPlan(keys, 500), { due: [], next: Infinity });
+  assert.deepEqual(refreshPlan([...keys, other], 500), { due: [], next: 1000 });
+  scan.pending = false;
+  assert.equal(refreshPlan(keys, 499).next, 500);
+  assert.deepEqual(refreshPlan(keys, 505), { due: [scan], next: 1005 });
+  assert.deepEqual(refreshPlan(keys, 3010), { due: [scan], next: 3510 });
+  assert.deepEqual(refreshPlan([], 3010), { due: [], next: Infinity });
 });
 
 test("half-second readings still cover an hour and slow readings can sustain alerts", () => {

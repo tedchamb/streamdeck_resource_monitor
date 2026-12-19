@@ -34,7 +34,7 @@ export function probeSchedule(target: string) {
 }
 
 // A source is read only once, even when several keys become due together.
-export function refreshPlan<T extends { lastPoll: number; probe?: ProbeSchedule | undefined }>(
+export function refreshPlan<T extends { lastPoll: number; pending?: boolean; probe?: ProbeSchedule | undefined }>(
   displays: Iterable<{ source: T; intervalMs: number }>, now: number,
 ) {
   const intervals = new Map<T, number>();
@@ -44,6 +44,7 @@ export function refreshPlan<T extends { lastPoll: number; probe?: ProbeSchedule 
   const due: T[] = [];
   let next = Infinity;
   for (const [source, interval] of intervals) {
+    if (source.pending) continue;
     const deadline = Math.max(source.lastPoll + interval, source.probe?.next ?? -Infinity);
     if (deadline <= now) due.push(source);
     next = Math.min(next, deadline <= now ? now + interval : deadline);
