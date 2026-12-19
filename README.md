@@ -15,7 +15,8 @@ monitoring service or Node.js installation is needed to use it.
 Mac Resource Monitor is distributed under the [MIT License](LICENSE).
 The installer includes the license and third-party notices.
 
-1. Double-click `com.tedchamb.resource-monitor.streamDeckPlugin` and confirm
+1. [Verify your download](#verify-a-download-before-opening-it), then
+   double-click `com.tedchamb.resource-monitor.streamDeckPlugin` and confirm
    installation in Stream Deck. If starting from source, build it below first.
 2. Find **Mac Resource Monitor** in the actions list and drag an action to a key.
 3. Select the key to choose its display, font, colors and, where applicable, cores, direction or volume.
@@ -23,6 +24,40 @@ The installer includes the license and third-party notices.
 
 To check which plugin version is installed, select any Mac Resource Monitor
 key and look for **Installed version** at the bottom of its settings.
+
+### Verify a download before opening it
+
+In the download directory, use an authenticated, current [GitHub CLI](https://cli.github.com/)
+and replace the example tag with the exact release you downloaded:
+
+```sh
+repo=tedchamb/streamdeck_resource_monitor
+file=com.tedchamb.resource-monitor.streamDeckPlugin
+tag=v1.24.1
+gh release verify-asset "$tag" "$file" --repo "$repo"
+```
+
+This checks the installer against GitHub's signed immutable release. Releases
+made before build attestations were introduced (including `v1.24.2`) do not
+have the additional build check below. For releases with build attestations,
+compare the release commit with the commit signed by **Verify build**:
+
+```sh
+gh api "repos/$repo/commits/$tag" --jq .sha
+gh attestation verify "$file" --repo "$repo" --source-ref refs/heads/main \
+  --signer-workflow "$repo/.github/workflows/verify-build.yml" \
+  --predicate-type "https://github.com/$repo/installer-build/v1" \
+  --format json --jq '.[].verificationResult.statement.predicate.sourceCommit'
+```
+
+The signed `sourceCommit` is the checkout used to build the installer, which
+can differ from the event that queued the workflow. If verification fails,
+the expected attestation is missing, or no printed commit matches the tag,
+do not open the file. Download it again from the
+[official releases](https://github.com/tedchamb/streamdeck_resource_monitor/releases)
+and report a persistent mismatch privately to the maintainer.
+
+## Actions
 
 | Action | Reading | Key options |
 | --- | --- | --- |
