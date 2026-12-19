@@ -138,11 +138,20 @@ function schedule() {
   }
 }
 
+function unwatch(id: string) {
+  const display = visible.get(id);
+  if (!display) return;
+  display.endPress?.();
+  visible.delete(id);
+  if (![...visible.values()].some(key => key.source === display.source)) display.source.read?.dispose?.();
+}
+
 function watch(metric: Metric, action: KeyAction<Settings>, settings: Settings) {
-  visible.get(action.id)?.endPress?.();
   const sourceMetric = metric === "heatmap" ? "cpu" : metric;
   const target = metric === "volume" ? settings.volume ?? "/" : metric === "internet" ? settings.probe ?? "off" : "";
   const shared = Array.from(visible.values()).find(key => key.source.metric === sourceMetric && key.source.target === target);
+  if (shared && shared.source === visible.get(action.id)?.source) visible.get(action.id)?.endPress?.();
+  else unwatch(action.id);
   const source: Source = shared?.source ?? {
     metric: sourceMetric, target, history: [], status: "waiting", pending: false, lastPoll: -Infinity,
     probe: sourceMetric === "internet" ? probeSchedule(target) : undefined,
@@ -178,8 +187,7 @@ class ResourceAction extends SingletonAction<Settings> {
   }
 
   override onWillDisappear({ action }: WillDisappearEvent<Settings>) {
-    visible.get(action.id)?.endPress?.();
-    visible.delete(action.id);
+    unwatch(action.id);
     schedule();
   }
 
@@ -227,7 +235,7 @@ class ResourceAction extends SingletonAction<Settings> {
 function sendVolumes() {
   let volumes: string[];
   try {
-    volumes = mac.mounts().sort();
+    volumes = Object.keys(mac.mounts()).sort();
   } catch (error) {
     streamDeck.logger.error("Could not list mounted volumes", error);
     return streamDeck.ui.sendToPropertyInspector({ error: "Could not list mounted volumes." });
@@ -275,8 +283,7 @@ streamDeck.ui.onSendToPlugin<{ request: string }>(({ action, payload }) => {
 });
 streamDeck.system.onSystemDidWakeUp(() => {
   const keys = [...visible.values()];
-  for (const key of keys) key.endPress?.();
-  visible.clear();
+  for (const key of keys) unwatch(key.action.id);
   for (const key of keys) watch(key.metric, key.action, key.settings);
 });
 void streamDeck.connect();
