@@ -315,6 +315,53 @@ stay on the Mac.
   `/Volumes`. Usage compares available blocks with total capacity, reflecting
   shared APFS free space. Finder may also count purgeable space as available.
 
+## Data, history and privacy
+
+All resource readings stay on your Mac. The plugin does not send telemetry,
+analytics, or system metrics anywhere.
+
+- **Live readings and app names**: Counters are read locally in memory.
+  **Top CPU App** inspects readable processes owned by your user account to
+  show app bundle or executable names and CPU share, without reading command
+  arguments.
+- **Display window vs. in-memory history**: The **History** setting (**1**,
+  **5**, **15**, or **60 minutes**) controls only the chart's display window
+  and peak-hold calculation. While at least one key using a source remains
+  visible, the plugin retains up to **60 minutes** of compact samples (up to
+  7,200 entries) in memory so you can switch to a longer window without
+  restarting sampling. History is never written to disk; once the last visible
+  key for a source disappears (or when Stream Deck quits), its in-memory history
+  is dropped. Copied color settings likewise stay in memory only until the
+  plugin restarts and never touch the Mac clipboard.
+- **Stream Deck-managed settings**: Per-key preferences (display mode, refresh
+  interval, history window, font, colors, thresholds, selected volume mount
+  path, and ping target) are stored and managed on disk by the Elgato Stream
+  Deck host app as part of your profile, not in a separate plugin database.
+- **Diagnostic logs**: The plugin logs only warnings and errors via the
+  Stream Deck SDK logger (such as an unavailable font, an invalid refresh
+  interval, a failed counter/volume read, or a shortcut launch error). Routine
+  resource readings, running app names, and ping results are not logged. Log
+  files are managed by the Stream Deck host app.
+
+### Stopping external pings and clearing data
+
+- **Stop external pings**:
+  - *Plugin setting*: Set **Ping target** back to **Off (no traffic)** on every
+    **Internet Quality** key.
+  - *Host control*: Remove all **Internet Quality** keys from your Stream Deck
+    profiles or switch away from pages where they are visible (sampling stops
+    when the last key using a target disappears).
+- **Clear stored or cached data**:
+  - *In-memory history and copied colors (plugin)*: Hide or remove all keys
+    sharing a resource source to release its in-memory history, or restart the
+    Stream Deck app to clear both history and any copied color preset.
+  - *Saved key settings (host control)*: Reset options in the key's settings
+    panel, delete the key from your profile, or uninstall the plugin in Stream
+    Deck.
+  - *Diagnostic logs (host control)*: Remove the plugin's log files from Stream
+    Deck's log directory on macOS (for example under
+    `~/Library/Logs/ElgatoStreamDeck/`).
+
 ## Dependency updates
 
 [Dependabot](.github/dependabot.yml) checks npm packages and GitHub Actions
