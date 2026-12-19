@@ -210,6 +210,8 @@ keys sharing a target send at most one ICMP echo request per second together,
 even when switching profiles or turning a target off and back on. Hiding the
 last key for a target stops new requests; an outstanding request may finish.
 The target can see your public IP address. No resource readings are sent.
+The plugin uses a macOS ICMP datagram socket for each reading instead of
+starting a `ping` process. It does not require administrator privileges.
 
 Add the action multiple times to compare **Latency** (latest round trip in ms),
 **Jitter** (mean absolute difference between consecutive replies in ms) and
