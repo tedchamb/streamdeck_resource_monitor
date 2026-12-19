@@ -90,7 +90,10 @@ overhead. Most keys support 0.5, 1, 2, 5, 10, 30 or 60 seconds. The default
 is 1 second. Internet Quality starts at 1 second; Time Machine and System
 Uptime start at 5 seconds and default to 5 and 60 seconds respectively.
 Keys sharing a counter sample it at the fastest visible setting. Slower
-keys redraw on the first new sample after their own interval.
+keys redraw on the first new sample after their own interval. If a read takes
+longer than its interval, the next read can start as soon as it finishes.
+Tapping a refresh key during a read shows that result without starting a
+second read.
 
 Choose **History** on any chart or column key for **1** (default), **5**,
 **15** or **60 minutes**. Keys can share one reading but use different windows.
@@ -142,7 +145,8 @@ dense grids omit numbers rather than overlap them.
 processes owned by your account. It groups helpers by the outer app bundle
 name and standalone processes by executable name. One fully busy core on a
 10-core Mac is **10%** here, not Activity Monitor's per-core 100%. `IDLE`
-means no CPU time advanced. No command arguments are read.
+means no CPU time advanced. The process scan runs off the plugin's event
+loop so other keys can update while it runs. No command arguments are read.
 
 ![Top CPU App with sample single-line, wrapped and low-usage readings](topcpu-preview.png)
 
