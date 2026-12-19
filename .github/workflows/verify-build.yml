@@ -42,6 +42,14 @@ jobs:
           git rev-parse HEAD | sed 's/^/sha=/' >> "$GITHUB_OUTPUT"
       - name: Build, validate and package the plugin
         run: npm run package
+      - name: Verify license and notices in the installer
+        shell: bash
+        run: |
+          for notice in LICENSE.txt THIRD-PARTY-NOTICES.txt; do
+            path="com.tedchamb.resource-monitor.sdPlugin/bin/$notice"
+            test -s "$path"
+            unzip -p dist/com.tedchamb.resource-monitor.streamDeckPlugin "$path" | cmp "$path" -
+          done
       - name: Test the built plugin
         run: node --test test/*.test.mjs
       - name: Upload the verified installer
