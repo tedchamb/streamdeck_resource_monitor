@@ -62,7 +62,22 @@ namespace smc {
         return uint32_t(code[0]) << 24 | uint32_t(code[1]) << 16 | uint32_t(code[2]) << 8 | uint32_t(code[3]);
     }
 
-    static bool ReadFanValue(io_connect_t connection, const char *key, FanMessage &value) {
+    struct Session {
+        io_connect_t connection = IO_OBJECT_NULL;
+        FanMessage countInfo{};
+        std::array<FanMessage, 10> fanInfo{};
+
+        void Close() {
+            if (connection) IOServiceClose(connection);
+            connection = IO_OBJECT_NULL;
+            countInfo = {};
+            fanInfo = {};
+        }
+
+        ~Session() { Close(); }
+    };
+
+    static bool ReadFanValue(io_connect_t connection, const char *key, FanMessage &metadata, FanMessage &value) {
         FanMessage request{};
         request.key = FourCC(key);
         auto read = [&](uint8_t command, FanMessage &reply) {
@@ -71,20 +86,26 @@ namespace smc {
             return IOConnectCallStructMethod(connection, 2, &request, sizeof(request), &reply, &length) == KERN_SUCCESS &&
                    length == sizeof(reply) && reply.result == 0;
         };
-        FanMessage metadata{};
-        if (!read(9, metadata) || !metadata.size || metadata.size > sizeof(value.bytes)) return false;
+        if (!metadata.size) {
+            FanMessage info{};
+            if (!read(9, info) || !info.size || info.size > sizeof(value.bytes)) return false;
+            metadata = info;
+        }
         request.size = metadata.size;
-        if (!read(5, value)) return false;
+        if (!read(5, value)) {
+            metadata = {};
+            return false;
+        }
         value.type = metadata.type;
         value.size = metadata.size;
         return true;
     }
 
-    static double FanRpm(io_connect_t connection, unsigned index) {
+    static double FanRpm(Session &session, unsigned index) {
         char key[] = "F0Ac";
         key[1] = char('0' + index);
         FanMessage value{};
-        if (!ReadFanValue(connection, key, value)) return -1;
+        if (!ReadFanValue(session.connection, key, session.fanInfo[index], value)) return -1;
         if (value.type == FourCC("flt ") && value.size == sizeof(float)) {
             float speed;
             std::memcpy(&speed, value.bytes, sizeof(speed));
@@ -92,32 +113,47 @@ namespace smc {
         } else if (value.type == FourCC("fpe2") && value.size == 2) {
             return (value.bytes[0] * 256 + value.bytes[1]) / 4.0;
         }
+        session.fanInfo[index] = {};
         return -1;
     }
 
-    static Napi::Value FanSpeeds(const Napi::CallbackInfo &info) {
-        auto fans = Napi::Array::New(info.Env());
-        auto service = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("AppleSMC"));
-        if (!service) return fans;
-        io_connect_t connection;
-        auto status = IOServiceOpen(service, mach_task_self(), 0, &connection);
-        IOObjectRelease(service);
-        if (status == kIOReturnNotPrivileged || status == kIOReturnNotPermitted || status == kIOReturnUnsupported) return fans;
-        if (status != KERN_SUCCESS) throw Napi::Error::New(info.Env(), mach_error_string(status));
+    static Napi::Array FanSpeeds(Napi::Env env, Session &session) {
+        auto fans = Napi::Array::New(env);
+        if (!session.connection) {
+            auto service = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("AppleSMC"));
+            if (!service) return fans;
+            io_connect_t connection;
+            auto status = IOServiceOpen(service, mach_task_self(), 0, &connection);
+            IOObjectRelease(service);
+            if (status == kIOReturnNotPrivileged || status == kIOReturnNotPermitted || status == kIOReturnUnsupported) return fans;
+            if (status != KERN_SUCCESS) throw Napi::Error::New(env, mach_error_string(status));
+            session.connection = connection;
+        }
 
         FanMessage count{};
-        std::array<double, 10> speeds{};
-        unsigned n = 0;
-        if (ReadFanValue(connection, "FNum", count) && count.size == 1 && count.bytes[0] <= speeds.size()) {
-            n = count.bytes[0];
-            for (unsigned i = 0; i < n; ++i) speeds[i] = FanRpm(connection, i);
+        if (!ReadFanValue(session.connection, "FNum", session.countInfo, count) ||
+            count.size != 1 || count.bytes[0] > session.fanInfo.size()) {
+            session.Close();
+            return fans;
         }
-        IOServiceClose(connection);
-        for (unsigned i = 0; i < n; ++i) {
-            if (speeds[i] < 0) fans.Set(i, info.Env().Null());
-            else fans.Set(i, speeds[i]);
+        for (unsigned i = 0; i < count.bytes[0]; ++i) {
+            auto rpm = FanRpm(session, i);
+            if (rpm < 0) fans.Set(i, env.Null());
+            else fans.Set(i, rpm);
         }
         return fans;
+    }
+
+    static Napi::Value CreateFanReader(const Napi::CallbackInfo &info) {
+        auto session = std::make_shared<Session>();
+        auto reader = Napi::Object::New(info.Env());
+        reader.Set("read", Napi::Function::New(info.Env(), [session](const Napi::CallbackInfo &call) {
+            return FanSpeeds(call.Env(), *session);
+        }));
+        reader.Set("dispose", Napi::Function::New(info.Env(), [session](const Napi::CallbackInfo &) {
+            session->Close();
+        }));
+        return reader;
     }
 }
 
@@ -403,7 +439,7 @@ static Napi::Object Init(Napi::Env env, Napi::Object exports) {
     exports.Set("gpuPercent", Napi::Function::New(env, GpuPercent));
     exports.Set("createAneEnergyReader", Napi::Function::New(env, CreateAneEnergyReader));
     exports.Set("memoryUsed", Napi::Function::New(env, MemoryUsed));
-    exports.Set("fanSpeeds", Napi::Function::New(env, smc::FanSpeeds));
+    exports.Set("createFanReader", Napi::Function::New(env, smc::CreateFanReader));
     exports.Set("swapUsed", Napi::Function::New(env, SwapUsed));
     exports.Set("memoryPressure", Napi::Function::New(env, MemoryPressure));
     exports.Set("thermalState", Napi::Function::New(env, ThermalState));
