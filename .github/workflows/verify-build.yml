@@ -21,6 +21,7 @@ jobs:
     outputs:
       version: ${{ steps.version.outputs.version }}
       release-sha: ${{ steps.version.outputs.sha }}
+      installer-sha256: ${{ steps.digest.outputs.sha256 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -44,6 +45,13 @@ jobs:
         run: npm run package
       - name: Test the built plugin
         run: node --test test/*.test.mjs
+      - name: Record the tested installer digest
+        id: digest
+        if: steps.version.outputs.version != ''
+        shell: bash
+        run: |
+          shasum -a 256 dist/com.tedchamb.resource-monitor.streamDeckPlugin |
+            awk '{print "sha256=" $1}' >> "$GITHUB_OUTPUT"
       - name: Upload the verified installer
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -58,6 +66,8 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: write
+      id-token: write
+      attestations: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -69,6 +79,17 @@ jobs:
           path: dist
           # The installer is itself a zip; keep it intact.
           skip-decompress: true
+      - name: Check the downloaded installer against the tested bytes
+        env:
+          SHA256: ${{ needs.verify.outputs.installer-sha256 }}
+        run: echo "$SHA256  dist/com.tedchamb.resource-monitor.streamDeckPlugin" | sha256sum -c -
+      - name: Attest the installer and the commit actually built
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: dist/com.tedchamb.resource-monitor.streamDeckPlugin
+          # A queued run can check out a newer main than the triggering event SHA.
+          predicate-type: https://github.com/tedchamb/streamdeck_resource_monitor/installer-build/v1
+          predicate: '{"sourceCommit":"${{ needs.verify.outputs.release-sha }}"}'
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
