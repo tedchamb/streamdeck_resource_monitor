@@ -33,18 +33,21 @@ and replace the example tag with the exact release you downloaded:
 ```sh
 repo=tedchamb/streamdeck_resource_monitor
 file=com.tedchamb.resource-monitor.streamDeckPlugin
-tag=v1.24.1
+tag=v1.24.3
 gh release verify-asset "$tag" "$file" --repo "$repo"
 ```
 
-This checks the installer against GitHub's signed immutable release. Releases
-made before build attestations were introduced (including `v1.24.2`) do not
-have the additional build check below. For releases with build attestations,
-compare the release commit with the commit signed by **Verify build**:
+This checks the installer against GitHub's signed immutable release. For
+`v1.24.3` and later, also compare the release commit with the commit signed by
+**Verify build**. Fetch the bundles by file digest first because GitHub's API
+doesn't accept the custom build predicate as a search filter.
 
 ```sh
 gh api "repos/$repo/commits/$tag" --jq .sha
-gh attestation verify "$file" --repo "$repo" --source-ref refs/heads/main \
+digest=$(shasum -a 256 "$file" | cut -d' ' -f1)
+folder=$(mktemp -d) &&
+gh api "repos/$repo/attestations/sha256:$digest" --jq '.attestations[].bundle' > "$folder/build.jsonl" &&
+gh attestation verify "$file" --repo "$repo" --bundle "$folder/build.jsonl" --source-ref refs/heads/main \
   --signer-workflow "$repo/.github/workflows/verify-build.yml" \
   --predicate-type "https://github.com/$repo/installer-build/v1" \
   --format json --jq '.[].verificationResult.statement.predicate.sourceCommit'
@@ -55,7 +58,7 @@ can differ from the event that queued the workflow. If verification fails,
 the expected attestation is missing, or no printed commit matches the tag,
 do not open the file. Download it again from the
 [official releases](https://github.com/tedchamb/streamdeck_resource_monitor/releases)
-and report a persistent mismatch privately to the maintainer.
+and [report a persistent mismatch privately](SECURITY.md).
 
 ## Actions
 
