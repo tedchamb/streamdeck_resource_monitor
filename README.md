@@ -321,3 +321,6 @@ stay on the Mac.
 weekly and considers new versions only after a three-day cooldown from release.
 Security alerts and security-fix pull requests don't wait for the weekly check
 or the cooldown.
+
+See the [security policy](SECURITY.md) for supported versions, private
+reporting and the maintainer checklist.
