@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import { isDeepStrictEqual } from "node:util";
 import streamDeck, {
   SingletonAction,
   type DidReceiveSettingsEvent,
@@ -155,12 +156,27 @@ function unwatch(id: string) {
   if (![...visible.values()].some(key => key.source === display.source)) display.source.read?.dispose?.();
 }
 
-function watch(metric: Metric, action: KeyAction<Settings>, settings: Settings) {
+function watch(metric: Metric, action: KeyAction<Settings>, settings: Settings, current?: Display) {
   const sourceMetric = metric === "heatmap" ? "cpu" : metric;
   const target = metric === "volume" ? settings.volume ?? "/" : metric === "internet" ? settings.probe ?? "off" : "";
   const shared = Array.from(visible.values()).find(key => key.source.metric === sourceMetric && key.source.target === target);
-  if (shared && shared.source === visible.get(action.id)?.source) visible.get(action.id)?.endPress?.();
-  else unwatch(action.id);
+  const prior = visible.get(action.id);
+  if (prior && shared?.source === prior.source) {
+    prior.endPress?.();
+    delete prior.endPress;
+  } else {
+    unwatch(action.id);
+    current = undefined;
+  }
+  if (current) {
+    const { longPress: oldShortcut, ...before } = current.settings;
+    const { longPress: newShortcut, ...after } = settings;
+    if (isDeepStrictEqual(before, after)) {
+      current.settings = settings;
+      if (!current.image) draw(current);
+      return;
+    }
+  }
   const source: Source = shared?.source ?? {
     metric: sourceMetric, target, history: [], status: "waiting", pending: false, lastPoll: -Infinity,
     probe: sourceMetric === "internet" ? probeSchedule(target) : undefined,
@@ -172,10 +188,11 @@ function watch(metric: Metric, action: KeyAction<Settings>, settings: Settings) 
   }
   const intervalMs = seconds * 1000;
   const nextDraw = source.status === "waiting" ? 0 : source.lastPoll + intervalMs;
-  const display = {
+  const display = Object.assign(current ?? {}, {
     metric, action, settings, source, alerts: new Alerts(), intervalMs, nextDraw,
-    fontWidths: measureFont(settings.fontFamily),
-  };
+    fontWidths: current?.fontWidths && current.settings.fontFamily === settings.fontFamily
+      ? current.fontWidths : measureFont(settings.fontFamily),
+  });
   visible.set(action.id, display);
   draw(display);
   schedule();
@@ -201,7 +218,8 @@ class ResourceAction extends SingletonAction<Settings> {
   }
 
   override onDidReceiveSettings({ action, payload }: DidReceiveSettingsEvent<Settings>) {
-    if (action.isKey() && visible.has(action.id)) watch(this.metric, action, payload.settings);
+    const current = visible.get(action.id);
+    if (action.isKey() && current) watch(this.metric, action, payload.settings, current);
   }
 
   override onKeyDown({ action }: KeyDownEvent<Settings>) {
