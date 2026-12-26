@@ -367,6 +367,70 @@ stay on the Mac.
   `/Volumes`. Usage compares available blocks with total capacity, reflecting
   shared APFS free space. Finder may also count purgeable space as available.
 
+## Data, history and privacy
+
+All resource readings stay on your Mac. The plugin does not send telemetry,
+analytics, or system metrics anywhere.
+
+- **Live readings and app names**: Counters are read locally in memory.
+  **Top CPU App** inspects readable processes owned by your user account to
+  show app bundle or executable names and CPU share, without reading command
+  arguments.
+- **Display window vs. in-memory history**: The **History** setting (**1**,
+  **5**, **15**, or **60 minutes**) controls only the chart's display window
+  and peak-hold calculation. While at least one key using a source remains
+  visible, the plugin retains up to **60 minutes** of compact samples (up to
+  7,200 entries) in memory so you can switch to a longer window without
+  restarting sampling. History is never written to disk; once the last visible
+  key for a source disappears (or when Stream Deck quits), its in-memory history
+  is dropped. Copied color settings likewise stay in memory only until the
+  plugin restarts and never touch the Mac clipboard.
+- **Stream Deck-managed settings**: Per-key preferences (display mode, refresh
+  interval, history window, font, colors, thresholds, selected volume mount
+  path, and ping target) are stored and managed on disk by the Elgato Stream
+  Deck host app as part of your profile, not in a separate plugin database.
+- **Diagnostic logs**: The plugin logs only warnings and errors via the
+  Stream Deck SDK logger (such as an unavailable font, an invalid refresh
+  interval, a failed counter or volume read, an unexpected network probe
+  error, or a shortcut launch error). Routine resource readings, running app
+  names, and ping results are not logged.
+  - *Plugin diagnostic logs (SDK)*: The `@elgato/streamdeck` SDK manages these
+    logs itself and writes rotating files to the `logs` folder inside the
+    installed plugin directory (`com.tedchamb.resource-monitor.sdPlugin/logs/`,
+    for example
+    `~/Library/Application Support/com.elgato.StreamDeck/Plugins/com.tedchamb.resource-monitor.sdPlugin/logs/`
+    on macOS). They are separate from the Stream Deck application logs.
+  - *Stream Deck application logs*: The Stream Deck app keeps its own logs for
+    the app and host processes (for example under
+    `~/Library/Logs/ElgatoStreamDeck/` on macOS). Clearing these does not remove
+    the plugin's SDK diagnostic logs.
+
+### Stopping external pings and clearing data
+
+- **Stop external pings**:
+  - *Plugin setting*: Set **Ping target** back to **Off (no traffic)** on every
+    **Internet Quality** key.
+  - *Host control*: Remove all **Internet Quality** keys from your Stream Deck
+    profiles or switch away from pages where they are visible (sampling stops
+    when the last key using a target disappears).
+- **Clear stored or cached data**:
+  - *In-memory history and copied colors (plugin)*: Hide or remove all keys
+    sharing a resource source to release its in-memory history, or restart the
+    Stream Deck app to clear both history and any copied color preset.
+  - *Saved key settings (Stream Deck profiles)*: Reset options in the key's
+    settings panel or delete the key from your profile. These settings live in
+    Stream Deck profiles, and exported profiles can include them, so
+    uninstalling the plugin does not clear copies kept in exported profiles.
+    A previously configured **Internet Quality** key can resume probing when
+    it becomes visible again in a profile that still has a ping target.
+  - *Plugin diagnostic logs (SDK)*: Quit Stream Deck, then delete only this
+    plugin's log files in `com.tedchamb.resource-monitor.sdPlugin/logs/` (for
+    example
+    `~/Library/Application Support/com.elgato.StreamDeck/Plugins/com.tedchamb.resource-monitor.sdPlugin/logs/`
+    on macOS, files named `com.tedchamb.resource-monitor.<index>.log`). Leaving
+    the Stream Deck application's own logs in place does not affect this
+    cleanup.
+
 ## Dependency updates
 
 [Dependabot](.github/dependabot.yml) checks npm packages and GitHub Actions
