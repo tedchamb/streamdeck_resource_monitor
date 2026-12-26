@@ -10,6 +10,7 @@ import { formatRate, icon, renderKey } from "../src/key.ts";
 import {
   cpuPercent, cpuTicks, cpuUsage, makeReader, qualityReader, rates, timeMachineStatus, topApp,
 } from "../src/metrics.ts";
+import { keyText } from "./key-text.mjs";
 
 test("CPU shows busy time during the interval, not since boot", () => {
   const baseline = { busy: 9000, idle: 1000 };
@@ -44,10 +45,10 @@ test("heatmap groups individual loads without changing logical IDs or coloring s
   const svg = render({});
   const tiles = [...svg.matchAll(/<rect [^>]*rx="3" fill="([^"]+)"/g)].map(match => match[1]);
   assert.deepEqual(tiles, ["#59e68c", "#ffdb45", "#ff5555", "#25354a"]);
-  assert.equal(svg.replace(/<[^>]+>|\s/g, ""), "CPU%P8090E91--");
-  assert.equal(render({ tileLabel: "id" }).replace(/<[^>]+>|\s/g, ""), "CPUIDP12E03");
+  assert.equal(keyText(svg), "CPU%P8090E91--");
+  assert.equal(keyText(render({ tileLabel: "id" })), "CPUIDP12E03");
   const plain = renderKey("heatmap", {}, [], undefined, { cores: [{ id: 0, usage: 73 }] });
-  assert.equal(plain.replace(/<[^>]+>|\s/g, ""), "CPU%73");
+  assert.equal(keyText(plain), "CPU%73");
 });
 
 test("unavailable accelerators are distinct from idle hardware", () => {
@@ -117,6 +118,12 @@ test("a slow Top CPU scan is shared across profile changes without sharing the p
   mac.processTimes.mock.mockImplementation(async () => ({ a: { name: "App", seconds: 2 } }));
   assert.equal((await replacement()).app, "App");
   assert.equal(await makeReader(mac, "topcpu", "")(), "waiting");
+});
+
+test("key text ignores SVG metadata and keeps escaped labels in display order", () => {
+  const svg = `<svg><title>Summary</title><text>TOP CPU</text>
+    <text x="72">&lt;1%</text><text>A&amp;B</text></svg>`;
+  assert.equal(keyText(svg), "TOPCPU&lt;1%A&amp;B");
 });
 
 test("top CPU key escapes application labels and shows small nonzero shares", () => {
@@ -377,7 +384,7 @@ test("a replacement at the same mount path cannot inherit a late reading", async
 });
 
 test("uptime counts whole days and remaining hours, including the day boundary", () => {
-  const label = seconds => renderKey("uptime", {}, [seconds]).replace(/<[^>]+>|\s/g, "");
+  const label = seconds => keyText(renderKey("uptime", {}, [seconds]));
   assert.equal(label(0), "UPTIME0d0hSINCEBOOT");
   assert.equal(label(86399), "UPTIME0d23hSINCEBOOT");
   assert.equal(label(86400), "UPTIME1d0hSINCEBOOT");
@@ -446,7 +453,7 @@ test("swap distinguishes zero from unavailable and uses binary units with thresh
   const read = bytes => makeReader({ swapUsed: () => bytes }, "swap", "/")();
   assert.equal(read(null), "unavailable");
   const render = bytes => renderKey("swap", { colorMode: "severity" }, [read(bytes)]);
-  const label = bytes => render(bytes).replace(/<[^>]+>|\s/g, "");
+  const label = bytes => keyText(render(bytes));
   assert.equal(label(0), "SWAP0B");
   assert.equal(label(512 * 1024 ** 2), "SWAP512MiB");
   assert.equal(label(1.5 * 1024 ** 3), "SWAP1.50GiB");
@@ -477,9 +484,9 @@ test("fan keys share RPM readings, distinguish stopped from missing, and never s
     const { values, status } = historyWindow(history, settings);
     return renderKey("fan", settings, values, status);
   };
-  assert.equal(key(0).replace(/<[^>]+>|\s/g, ""), "FAN3851RPM");
+  assert.equal(keyText(key(0)), "FAN3851RPM");
   assert.equal(valueColor(key(0)), "#ffdb45");
-  assert.equal(key(1).replace(/<[^>]+>|\s/g, ""), "FAN10RPM");
+  assert.equal(keyText(key(1)), "FAN10RPM");
   assert.match(key(3), />N\/A</);
   assert.match(key(4), />N\/A</);
   record(history, makeReader({ createFanReader: () => ({ read: () => [] }) }, "fan", "")(), 2000);
@@ -506,7 +513,7 @@ test("thermal pressure distinguishes all four system states without inventing a 
   for (const [level, [label, color]] of expected.entries()) {
     const read = makeReader({ thermalState: () => level }, "thermal", "/");
     const svg = renderKey("thermal", settings, [], read());
-    assert.equal(svg.replace(/<[^>]+>|\s/g, ""), `THERMALPRESSURE${label}`);
+    assert.equal(keyText(svg), `THERMALPRESSURE${label}`);
     assert.equal(valueColor(svg), color);
   }
   assert.throws(makeReader({ thermalState: () => 4 }, "thermal", "/"), /Unknown thermal state/);
@@ -515,10 +522,10 @@ test("thermal pressure distinguishes all four system states without inventing a 
 test("Neural Engine keys scale to peak power but compare severity in unrounded watts", () => {
   const settings = { colorMode: "severity", warningThreshold: 0.5, criticalThreshold: 1.25 };
   const chart = renderKey("ane", settings, [3, 0.5001]);
-  assert.equal(chart.replace(/<[^>]+>|\s/g, ""), "ANE500mW");
+  assert.equal(keyText(chart), "ANE500mW");
   assert.equal(valueColor(chart), "#ffdb45");
   const column = renderKey("ane", { ...settings, view: "column" }, [2.5, 1.25]);
-  assert.equal(column.replace(/<[^>]+>|\s/g, ""), "ANE1.25W");
+  assert.equal(keyText(column), "ANE1.25W");
   assert.equal(valueColor(column), "#ffdb45");
   assert.match(column, /height="46.0"/);
   assert.equal(valueColor(renderKey("ane", settings, [1.2501])), "#ff5555");
