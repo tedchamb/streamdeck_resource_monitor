@@ -7,6 +7,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { WebSocketServer } from "ws";
 import { beginPress } from "../src/shortcuts.ts";
+import { keyText } from "./key-text.mjs";
 
 test("independent taps and holds trigger one action per key at the 700 ms boundary", t => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
@@ -145,7 +146,7 @@ test("bundled plugin serves live, independent keys and stops when hidden", async
     const message = await next("setImage");
     const svg = image(message);
     if (svg.includes(">--<") && !(message.context === "heatmap" && svg.includes("fill-opacity="))) continue;
-    assert.match(svg.replace(/<[^>]+>|\s/g, ""), keys[message.context][1]);
+    assert.match(keyText(svg), keys[message.context][1]);
     if (message.context === "network") {
       assert.match(svg, /stroke="#39baff"/);
       assert.match(svg, /font-family="Menlo"/);
@@ -163,13 +164,13 @@ test("bundled plugin serves live, independent keys and stops when hidden", async
 
   send("didReceiveSettings", "cpu", { cores: "efficiency" });
   const switched = image(await next("setImage", "cpu"));
-  assert.match(switched.replace(/<[^>]+>|\s/g, ""), keys["cpu-efficiency"][1]);
+  assert.match(keyText(switched), keys["cpu-efficiency"][1]);
   tap("cpu");
   assert.deepEqual((await next("setSettings", "cpu")).payload, { cores: "efficiency", view: "column" });
 
   tap("timemachine");
   const refreshed = image(await next(undefined, "timemachine"));
-  assert.match(refreshed.replace(/<[^>]+>|\s/g, ""), keys.timemachine[1]);
+  assert.match(keyText(refreshed), keys.timemachine[1]);
 
   tap("network");
   assert.deepEqual((await next("setSettings", "network")).payload, { ...keys.network[0], view: "column" });
