@@ -16,7 +16,7 @@
     "plist": "^6.0.1"
   },
   "devDependencies": {
-    "@elgato/cli": "^1.10.7",
+    "@elgato/cli": "^1.10.8",
     "@types/node": "^26.6.12",
     "esbuild": "^0.28.2",
     "node-addon-api": "^8.9.2",
